@@ -45,7 +45,11 @@ macOS and platform-signed packages are not included in this first prerelease.
   pages for 10,000-sample review and cooperative background-scan cancellation.
 - Encrypted local reference selections, background resource-readiness checks,
   a path-free readiness report, and a persistent simulated workflow with
-  interrupted-task identification (no biological QC calculations).
+  interrupted-task identification.
+- On the Milestone 2 development branch, local per-file FASTQ metrics for
+  plain and gzip inputs with declared Phred+33 encoding, encrypted results,
+  and HTML, PDF, JSON, CSV, and TSV exports. The metrics are descriptive;
+  they do not assign assay pass/fail outcomes.
 - No application telemetry, updater, remote assets, HTTP client, local browser
   server, or runtime download path in the native shell.
 - Recursive FASTQ/FQ/GZ, BAM, and CRAM discovery in nested folders and network

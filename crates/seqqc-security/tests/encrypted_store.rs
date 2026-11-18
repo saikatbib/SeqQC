@@ -11,6 +11,44 @@ static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const PASSPHRASE: &str = "local-only example passphrase";
 const PRIVATE_MARKER: &str = "CLINICAL-SAMPLE-ALPHA-0123456789";
 
+#[test]
+fn result_and_audit_commit_or_rollback_together() {
+    let directory = TestDirectory::create();
+    let mut store = EncryptedProjectStore::create(directory.database_path(), PASSPHRASE).unwrap();
+    store.set_metadata_batch(&[("result", "previous")]).unwrap();
+    assert!(
+        store
+            .commit_metadata_with_audit(
+                &[("result", "replacement")],
+                "",
+                "result.committed",
+                "success",
+                ""
+            )
+            .is_err()
+    );
+    assert_eq!(
+        store.metadata("result").unwrap().as_deref(),
+        Some("previous")
+    );
+    assert!(store.audit_events().unwrap().is_empty());
+    store
+        .commit_metadata_with_audit(
+            &[("result", "complete")],
+            "synthetic-actor",
+            "result.committed",
+            "success",
+            "",
+        )
+        .unwrap();
+    assert_eq!(
+        store.metadata("result").unwrap().as_deref(),
+        Some("complete")
+    );
+    assert_eq!(store.audit_events().unwrap().len(), 1);
+    assert!(store.verify_audit_events().unwrap());
+}
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {

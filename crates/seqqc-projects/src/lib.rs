@@ -238,6 +238,94 @@ pub struct ProjectWorkspace {
 }
 
 impl ProjectWorkspace {
+    /// Last durable FASTQ task state; a running state on reopen is interrupted work.
+    pub fn fastq_state(&self) -> Result<String, ProjectError> {
+        let state = self
+            .store
+            .metadata("fastq_job_state")?
+            .unwrap_or_else(|| "idle".to_owned());
+        if matches!(
+            state.as_str(),
+            "idle" | "running" | "completed" | "cancelled" | "failed"
+        ) {
+            Ok(state)
+        } else {
+            Err(ProjectError::InvalidMetadata("fastq_job_state".to_owned()))
+        }
+    }
+
+    /// Records an operational transition; completion requires a verified result.
+    pub fn set_fastq_state(&mut self, state: &str) -> Result<(), ProjectError> {
+        if !matches!(state, "running" | "cancelled" | "failed") {
+            return Err(ProjectError::InvalidRequest(
+                "FASTQ completion requires a verified report.".to_owned(),
+            ));
+        }
+        self.store.commit_metadata_with_audit(
+            &[("fastq_job_state", state)],
+            &self.summary.owner_local_principal_id,
+            &format!("fastq.task_{state}"),
+            "success",
+            "",
+        )?;
+        Ok(())
+    }
+    /// Loads the last complete result from the encrypted project database.
+    pub fn fastq_result(&self) -> Result<Option<seqqc_reporting::FastqRunResult>, ProjectError> {
+        self.store
+            .metadata("fastq_result_v1")?
+            .filter(|value| !value.is_empty())
+            .map(|json| {
+                let result: seqqc_reporting::FastqRunResult = serde_json::from_str(&json)?;
+                result.verify()?;
+                Ok(result)
+            })
+            .transpose()
+    }
+
+    /// Saves a complete, verified FASTQ run and its audit record atomically.
+    pub fn save_fastq_result(
+        &mut self,
+        result: &seqqc_reporting::FastqRunResult,
+    ) -> Result<(), ProjectError> {
+        result.verify()?;
+        let root = self.summary.input_root.as_ref().ok_or_else(|| {
+            ProjectError::InvalidRequest(
+                "Select an input folder before committing FASTQ results.".to_owned(),
+            )
+        })?;
+        if fs::canonicalize(root)? != Path::new(&result.report.input_root)
+            || result.report.project_context != self.summary.context.stored_value()
+            || result.report.assay
+                != match self.summary.assay {
+                    Assay::Wgs => "WGS",
+                    Assay::Wes => "WES",
+                    Assay::BulkRnaSeq => "Bulk RNA-seq",
+                }
+        {
+            return Err(ProjectError::InvalidRequest(
+                "Project settings changed during analysis; review and rerun.".to_owned(),
+            ));
+        }
+        let json = serde_json::to_string(result)?;
+        if json.len() > 16 * 1024 * 1024 {
+            return Err(ProjectError::InvalidRequest(
+                "FASTQ result exceeds the 16 MiB engineering storage limit.".to_owned(),
+            ));
+        }
+        self.store.commit_metadata_with_audit(
+            &[
+                ("fastq_result_v1", json.as_str()),
+                ("fastq_job_state", "completed"),
+            ],
+            &self.summary.owner_local_principal_id,
+            "fastq.result_committed",
+            "success",
+            &result.report.source_run_id,
+        )?;
+        Ok(())
+    }
+
     /// Returns the last committed simulator state, including interrupted work.
     pub fn simulation_state(&self) -> Result<String, ProjectError> {
         let state = self
@@ -1617,6 +1705,28 @@ mod tests {
         assert!(project.summary().directory.join("project.db").is_file());
 
         let project_directory = project.summary().directory.clone();
+        let fastq = b"@synthetic\nACG\n+\nI5#\n";
+        fs::write(input.join("synthetic.fastq"), fastq).expect("write fixture");
+        let result = seqqc_engine::fastq::run(
+            &seqqc_engine::fastq::FastqRunRequest {
+                root: input,
+                inputs: vec![seqqc_engine::fastq::FastqInput {
+                    relative_path: "synthetic.fastq".into(),
+                    expected_bytes: fastq.len() as u64,
+                }],
+                assay: "WGS".to_owned(),
+                project_context: "human_clinical".to_owned(),
+            },
+            || false,
+            |_, _| {},
+        )
+        .expect("analyze fixture");
+        project.set_fastq_state("running").expect("start run");
+        project.save_fastq_result(&result).expect("save report");
+        assert_eq!(project.fastq_state().expect("completed run"), "completed");
+        project
+            .set_fastq_state("running")
+            .expect("start another run");
         let reference = directory.0.join("private-reference.fa");
         project
             .set_simulation_state("running")
@@ -1651,6 +1761,14 @@ mod tests {
         assert_eq!(reopened.summary().display_name, "Renamed cohort");
         assert_eq!(reopened.summary().assay, Assay::Wes);
         assert_eq!(reopened.summary().input_root, None);
+        assert_eq!(
+            reopened.fastq_state().expect("interrupted FASTQ run"),
+            "running"
+        );
+        assert_eq!(
+            reopened.fastq_result().expect("verified prior report"),
+            Some(result)
+        );
         assert_eq!(
             reopened.simulation_state().expect("interrupted task state"),
             "running"

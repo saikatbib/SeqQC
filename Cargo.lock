@@ -5072,6 +5072,14 @@ version = "0.1.0-alpha.3"
 [[package]]
 name = "seqqc-engine"
 version = "0.1.0-alpha.3"
+dependencies = [
+ "seqqc-discovery",
+ "seqqc-formats",
+ "seqqc-reporting",
+ "serde_json",
+ "time",
+ "uuid",
+]
 
 [[package]]
 name = "seqqc-execution"
@@ -5087,6 +5095,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "flate2",
  "noodles",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5099,6 +5108,7 @@ dependencies = [
  "seqqc-discovery",
  "seqqc-engine",
  "seqqc-projects",
+ "seqqc-reporting",
  "zeroize",
 ]
 
@@ -5106,6 +5116,8 @@ dependencies = [
 name = "seqqc-projects"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "seqqc-engine",
+ "seqqc-reporting",
  "seqqc-security",
  "serde",
  "serde_json",
@@ -5120,6 +5132,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]

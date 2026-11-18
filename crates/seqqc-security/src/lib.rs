@@ -873,7 +873,29 @@ impl EncryptedProjectStore {
         outcome: &str,
         details: &str,
     ) -> Result<StoredAuditEvent, StoreError> {
+        self.commit_metadata_with_audit(&[], actor_id, action, outcome, details)
+    }
+
+    /// Commits result metadata and its tamper-evident audit event together.
+    ///
+    /// # Errors
+    /// Returns an error and rolls back every metadata/audit change if either
+    /// operation fails its constraints or the transaction cannot commit.
+    pub fn commit_metadata_with_audit(
+        &mut self,
+        entries: &[(&str, &str)],
+        actor_id: &str,
+        action: &str,
+        outcome: &str,
+        details: &str,
+    ) -> Result<StoredAuditEvent, StoreError> {
         let transaction = self.connection.transaction()?;
+        for (key, value) in entries {
+            transaction.execute(
+                "INSERT INTO project_metadata (metadata_key, metadata_value) VALUES (?1, ?2) ON CONFLICT(metadata_key) DO UPDATE SET metadata_value = excluded.metadata_value",
+                params![key, value],
+            )?;
+        }
         let previous = transaction
             .query_row(
                 "SELECT sequence, digest FROM audit_events ORDER BY sequence DESC LIMIT 1",

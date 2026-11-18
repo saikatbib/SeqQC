@@ -113,6 +113,99 @@ pub struct ExportPaths {
     pub pdf: PathBuf,
 }
 
+/// Content provenance for one independently analysed input file.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SourceArtifact {
+    pub artifact_id: String,
+    pub relative_path: String,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+/// Encrypted-project snapshot and portable source manifest for a FASTQ run.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct FastqRunResult {
+    pub report: CanonicalReport,
+    pub sources: Vec<SourceArtifact>,
+}
+
+impl FastqRunResult {
+    /// Checks both report and source-manifest content digests.
+    ///
+    /// # Errors
+    /// Returns an error for unsupported schemas or modified snapshot content.
+    pub fn verify(&self) -> io::Result<()> {
+        let manifest = serde_json::to_vec(&self.sources).map_err(invalid_data)?;
+        if self.report.schema_version != "1.0.0"
+            || content_digest(&self.report).map_err(invalid_data)? != self.report.content_digest
+            || sha256_digest(manifest) != self.report.source_manifest_digest
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "[SEQ-REPORT-001] FASTQ result integrity check failed.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Publishes five reconciled exports plus their source manifest in a new folder.
+/// The folder becomes visible as complete only after all files are written.
+///
+/// # Errors
+/// Returns an error if integrity checks or writing/renaming the staging folder fail.
+pub fn export_fastq_run(result: &FastqRunResult, parent: impl AsRef<Path>) -> io::Result<PathBuf> {
+    export_fastq_run_with_cancel(result, parent, || false)
+}
+
+/// Cancellable export; cancellation prevents publishing the completed folder.
+///
+/// # Errors
+/// Returns the same errors as [`export_fastq_run`], or `Interrupted` on cancellation.
+pub fn export_fastq_run_with_cancel<F: FnMut() -> bool>(
+    result: &FastqRunResult,
+    parent: impl AsRef<Path>,
+    mut cancelled: F,
+) -> io::Result<PathBuf> {
+    result.verify()?;
+    if cancelled() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Export cancelled.",
+        ));
+    }
+    let parent = parent.as_ref();
+    if !parent.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose an existing export folder.",
+        ));
+    }
+    let id = uuid::Uuid::new_v4();
+    let staging = parent.join(format!(".SeqQC-FASTQ-{id}.tmp"));
+    let destination = parent.join(format!("SeqQC-FASTQ-{id}"));
+    fs::create_dir(&staging)?;
+    let written = (|| {
+        export_all(&result.report, &staging)?;
+        fs::write(
+            staging.join("source-artifacts.json"),
+            serde_json::to_vec_pretty(&result.sources).map_err(invalid_data)?,
+        )?;
+        if cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Export cancelled before publication.",
+            ));
+        }
+        fs::rename(&staging, &destination)?;
+        Ok(destination)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_dir_all(staging);
+    }
+    written
+}
+
 /// Writes JSON, CSV, TSV, standalone HTML, and PDF from one report model.
 ///
 /// # Errors
@@ -223,7 +316,15 @@ fn delimited_metrics(report: &CanonicalReport, delimiter: char) -> String {
         ];
         let row = fields
             .iter()
-            .map(|field| quote_delimited(field, delimiter))
+            .enumerate()
+            .map(|(index, field)| {
+                let safe = if index != 2 && field.trim_start().starts_with(['=', '+', '-', '@']) {
+                    format!("'{field}")
+                } else {
+                    field.clone()
+                };
+                quote_delimited(&safe, delimiter)
+            })
             .collect::<Vec<_>>()
             .join(&separator);
         let _ = writeln!(output, "{row}");
@@ -246,10 +347,13 @@ fn simple_pdf(report: &CanonicalReport) -> Vec<u8> {
         format!("Assay: {}", report.assay),
         format!("Input: {}", report.input_root),
         format!("Generated: {}", report.generated_at),
+        format!("Report: {}", report.report_id),
+        format!("Content digest: {}", report.content_digest),
+        "Non-ASCII text is represented with Unicode escape sequences.".to_owned(),
         String::new(),
         "Metrics".to_owned(),
     ];
-    lines.extend(report.metrics.iter().take(24).map(|metric| {
+    lines.extend(report.metrics.iter().map(|metric| {
         format!(
             "{} | {}: {} {} - {}",
             metric.id,
@@ -260,23 +364,83 @@ fn simple_pdf(report: &CanonicalReport) -> Vec<u8> {
         )
     }));
     lines.push(String::new());
-    lines.push("Limitations".to_owned());
-    lines.extend(report.limitations.iter().take(8).cloned());
-
-    let mut stream = String::from("BT /F1 11 Tf 48 792 Td 14 TL ");
-    for line in lines {
-        let clean = ascii_pdf_text(&line);
-        let _ = write!(stream, "({clean}) Tj T* ");
+    lines.push("Findings".to_owned());
+    for finding in &report.findings {
+        lines.push(format!("{} - {}", finding.status.label(), finding.title));
+        lines.push(finding.observation.clone());
+        lines.push(format!("Next: {}", finding.next_action));
     }
-    stream.push_str("ET");
-
-    let objects = [
+    lines.push(String::new());
+    lines.push("Methods".to_owned());
+    lines.extend(
+        report
+            .methods
+            .iter()
+            .map(|method| format!("{} {}", method.id, method.version)),
+    );
+    lines.push(String::new());
+    lines.push("Limitations".to_owned());
+    lines.extend(report.limitations.iter().cloned());
+    let wrapped = wrapped_pdf_lines(&lines);
+    let pages = wrapped.chunks(58).collect::<Vec<_>>();
+    let kids = (0..pages.len())
+        .map(|index| format!("{} 0 R", 4 + index * 2))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".to_owned(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
-        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>".to_owned(),
     ];
+    for (index, page) in pages.iter().enumerate() {
+        let mut stream = String::from("BT /F1 10 Tf 48 794 Td 12 TL ");
+        for line in *page {
+            let _ = write!(stream, "({}) Tj T* ", ascii_pdf_text(line));
+        }
+        let _ = write!(
+            stream,
+            "ET BT /F1 9 Tf 48 30 Td (Page {} of {}) Tj ET",
+            index + 1,
+            pages.len()
+        );
+        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>", 5 + index * 2));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ));
+    }
+    encode_pdf(&objects)
+}
+
+fn wrapped_pdf_lines(lines: &[String]) -> Vec<String> {
+    let mut wrapped = Vec::new();
+    for line in lines {
+        let ascii = line
+            .chars()
+            .map(|character| {
+                if character.is_ascii_graphic() || character == ' ' {
+                    character.to_string()
+                } else {
+                    character.escape_default().to_string()
+                }
+            })
+            .collect::<String>();
+        let mut remaining = ascii.as_str();
+        while remaining.len() > 82 {
+            // The string above contains only ASCII; every byte is a boundary.
+            let at = remaining[..82]
+                .rfind(' ')
+                .filter(|&at| at > 0)
+                .unwrap_or(82);
+            wrapped.push(remaining[..at].to_owned());
+            remaining = remaining[at..].trim_start_matches(' ');
+        }
+        wrapped.push(remaining.to_owned());
+    }
+    wrapped
+}
+
+fn encode_pdf(objects: &[String]) -> Vec<u8> {
     let mut pdf = b"%PDF-1.4\n".to_vec();
     let mut offsets = vec![0];
     for (index, object) in objects.iter().enumerate() {
@@ -302,9 +466,6 @@ fn simple_pdf(report: &CanonicalReport) -> Vec<u8> {
 
 fn ascii_pdf_text(value: &str) -> String {
     value
-        .chars()
-        .map(|character| if character.is_ascii() { character } else { '?' })
-        .collect::<String>()
         .replace('\\', "\\\\")
         .replace('(', "\\(")
         .replace(')', "\\)")

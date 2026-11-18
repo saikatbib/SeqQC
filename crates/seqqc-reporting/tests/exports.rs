@@ -38,6 +38,37 @@ fn every_export_is_derived_from_the_same_metric_values() {
     fs::remove_dir_all(output).expect("remove export directory");
 }
 
+#[test]
+fn pdf_paginates_every_metric_and_limitation_without_losing_unicode_identity() {
+    let output = temporary_directory();
+    let mut report = synthetic_report();
+    let template = report.metrics[0].clone();
+    report.metrics = (0..80)
+        .map(|index| {
+            let mut metric = template.clone();
+            metric.id = format!("test.metric.{index:03}");
+            metric.label = format!("Sample-λ-{}-{index}", "long-name-".repeat(12));
+            metric
+        })
+        .collect();
+    report.limitations = (0..20)
+        .map(|index| format!("limitation-{index:02}"))
+        .collect();
+    report.content_digest = content_digest(&report).unwrap();
+    let paths = export_all(&report, &output).unwrap();
+    let pdf = String::from_utf8(fs::read(paths.pdf).unwrap()).unwrap();
+    for metric in &report.metrics {
+        assert!(pdf.contains(&metric.id));
+    }
+    for limitation in &report.limitations {
+        assert!(pdf.contains(limitation));
+    }
+    assert!(!pdf.contains("/Count 1 >>"));
+    assert!(pdf.contains("Page 2 of"));
+    assert!(pdf.contains("\\\\u{3bb}"));
+    fs::remove_dir_all(output).unwrap();
+}
+
 fn synthetic_report() -> CanonicalReport {
     let timestamp = "2026-08-26T00:00:00Z".to_owned();
     let scope = ReportScope {

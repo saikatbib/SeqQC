@@ -169,6 +169,24 @@ pub fn configure(mut app: SeqQcApp, context: &egui::Context) -> io::Result<SeqQc
             Screen::Projects
         }
         "readiness" => Screen::Readiness,
+        "fastq" => {
+            let discovery = app.discovery.as_ref().expect("fixture discovered");
+            let request = seqqc_engine::fastq::FastqRunRequest {
+                root: discovery.root.clone(),
+                inputs: discovery
+                    .files
+                    .iter()
+                    .map(|file| seqqc_engine::fastq::FastqInput {
+                        relative_path: file.relative_path.clone(),
+                        expected_bytes: file.size_bytes,
+                    })
+                    .collect(),
+                assay: "WGS".to_owned(),
+                project_context: "human_research".to_owned(),
+            };
+            app.fastq.result = Some(seqqc_engine::fastq::run(&request, || false, |_, _| {})?);
+            Screen::FastqQc
+        }
         "recovery" => {
             app.recovery = Some(RecoveryRequest {
                 directory: root.join("synthetic-interrupted-project"),

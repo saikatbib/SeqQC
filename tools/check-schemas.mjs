@@ -139,6 +139,16 @@ function validate(value, schema, currentFile, documents, location = '$') {
   return errors;
 }
 
+export async function validateReportFile(file) {
+  const documents = new Map();
+  for (const schemaFile of await jsonFiles(schemaRoot)) documents.set(path.resolve(schemaFile), JSON.parse(await readFile(schemaFile, 'utf8')));
+  const schemaFile = path.resolve(schemaRoot, 'report.schema.json');
+  const report = JSON.parse(await readFile(file, 'utf8'));
+  const errors = validate(report, documents.get(schemaFile), schemaFile, documents);
+  if (errors.length) throw new Error(`Report schema validation failed:\n${errors.join('\n')}`);
+  return report;
+}
+
 export async function checkSchemas() {
   const schemaFiles = await jsonFiles(schemaRoot);
   const documents = new Map();

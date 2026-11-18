@@ -1,0 +1,46 @@
+# Milestone 2: per-file FASTQ metrics
+
+In a project, scan the input folder, open **FASTQ QC**, and confirm Phred+33
+from the sequencing or conversion documentation. Select **Run per-file FASTQ
+metrics**. Each run covers up to 256 discovered FASTQ or FQ files, including
+gzip files. Each file is reported separately, regardless of pairing proposals.
+
+Method 0.2.0 reads complete four-line records. It reports read and base counts,
+minimum, maximum and mean read length, the fraction of empty reads, Q20 and
+Q30 fractions, and base composition. Q20 and Q30 count positions at or above
+the respective score and divide by all base positions. N uses the same
+denominator. A, C, G, T and GC use only called A/C/G/T positions. Undefined
+values are omitted with an explanation. Phred+33 is declared by the operator;
+the method does not infer encoding. See the [NCBI FASTQ format guide](https://www.ncbi.nlm.nih.gov/sra/docs/submitformats/)
+and [Illumina's Phred encoding guide](https://help.connected.illumina.com/basespace/files-used-by-basespace/quality-scores).
+
+A run publishes a complete result only after all files pass structural parsing.
+The encrypted project keeps its latest completed result and records its
+completion in the same transaction. A failed, cancelled, or interrupted run
+leaves the previous report available. Source SHA-256 digests cover the original
+file bytes, including compression where applicable.
+
+Export creates a separate folder with the five report formats and a source
+manifest. Those files are readable outside the app and can include local paths
+and filenames. Choose an appropriate destination. The PDF represents non-ASCII
+characters as escapes; use JSON for the original spelling.
+
+The metrics are investigational and carry no assay-specific interpretation.
+This slice does not include per-cycle profiles, adapter analysis, complexity
+estimates, alignment analysis, or checkpointed resume. External providers
+remain disabled.
+
+## Windows development verification
+
+The synthetic fixture includes a mixed-quality file, an empty file, and an
+all-N file with a Unicode filename. An independent calculation matched all
+25 emitted metrics, all three raw source hashes, and CSV and TSV values.
+The JSON report passed canonical schema validation. Additional regression
+tests cover concatenated and corrupt gzip, cancellation, unsafe paths,
+report tampering, encrypted reopen, and cancelled export.
+
+The native qualification build captured the FASTQ screen in three themes at
+100% and 200% zoom. At 200%, the results table is below the initial viewport.
+These captures are visual evidence for Windows; live assistive technology,
+macOS/Linux qualification for this feature, and deployment sign-off remain
+separate checks.

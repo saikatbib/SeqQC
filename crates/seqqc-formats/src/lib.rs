@@ -11,6 +11,8 @@ use std::path::Path;
 use flate2::read::MultiGzDecoder;
 use noodles::{bam, cram, fasta, fastq};
 
+pub mod fastq_qc;
+
 /// The parser implementation pinned for the current evidence set.
 pub const NOODLES_VERSION: &str = "0.115.0";
 

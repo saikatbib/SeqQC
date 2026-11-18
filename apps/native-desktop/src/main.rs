@@ -18,6 +18,7 @@ use seqqc_projects::{
 };
 use zeroize::Zeroize;
 
+mod fastq_ui;
 mod foundation;
 #[cfg(feature = "qualification")]
 mod qualification;
@@ -121,6 +122,7 @@ enum Screen {
     Projects,
     InputDiscovery,
     Readiness,
+    FastqQc,
 }
 
 struct ScanJob {
@@ -193,6 +195,7 @@ struct RecoveryRequest {
 }
 
 struct SeqQcApp {
+    fastq: fastq_ui::FastqWorkspace,
     #[cfg(feature = "qualification")]
     qa_capture: qualification::Capture,
     recovery: Option<RecoveryRequest>,
@@ -236,6 +239,7 @@ impl SeqQcApp {
         };
 
         Self {
+            fastq: fastq_ui::FastqWorkspace::default(),
             #[cfg(feature = "qualification")]
             qa_capture: qualification::Capture::default(),
             recovery: None,
@@ -560,6 +564,12 @@ impl SeqQcApp {
     }
 
     fn clear_discovery(&mut self) {
+        if self.fastq.analysis_running()
+            && let Some(project) = self.active_project.as_mut()
+        {
+            let _ = project.set_fastq_state("cancelled");
+        }
+        self.fastq = fastq_ui::FastqWorkspace::default();
         if self.foundation.simulation.active()
             && let Some(project) = self.active_project.as_mut()
         {
@@ -595,9 +605,138 @@ impl SeqQcApp {
                 Err(error) => self.set_notice(NoticeKind::Error, error.to_string()),
             }
         }
+        self.load_fastq_result();
+    }
+
+    fn load_fastq_result(&mut self) {
+        if let Some(project) = &self.active_project {
+            let result = project.fastq_result();
+            let state = project.fastq_state();
+            match result {
+                Ok(result) => self.fastq.result = result,
+                Err(error) => self.set_notice(NoticeKind::Error, error.to_string()),
+            }
+            if let Ok(state) = state {
+                self.fastq.status = match state.as_str() {
+                    "running" => "A previous FASTQ run was interrupted. The last completed report is retained; rescan and run again.".to_owned(),
+                    "failed" => "The previous FASTQ run failed; the last completed report is retained.".to_owned(),
+                    "cancelled" => "The previous FASTQ run was cancelled; the last completed report is retained.".to_owned(),
+                    _ => String::new(),
+                };
+            }
+        }
+    }
+
+    fn fastq_content(&mut self, ui: &mut egui::Ui) {
+        let project_id = self
+            .active_project
+            .as_ref()
+            .map(|project| project.summary().project_id.clone());
+        let count = self.discovery.as_ref().map_or(0, |discovery| {
+            discovery
+                .files
+                .iter()
+                .filter(|file| file.kind == InputKind::Fastq)
+                .count()
+        });
+        if self.fastq.ui(ui, project_id.as_deref(), count) {
+            let (Some(project), Some(discovery)) = (&mut self.active_project, &self.discovery)
+            else {
+                return;
+            };
+            let summary = project.summary();
+            let request = seqqc_engine::fastq::FastqRunRequest {
+                root: discovery.root.clone(),
+                inputs: discovery
+                    .files
+                    .iter()
+                    .filter(|file| file.kind == InputKind::Fastq)
+                    .map(|file| seqqc_engine::fastq::FastqInput {
+                        relative_path: file.relative_path.clone(),
+                        expected_bytes: file.size_bytes,
+                    })
+                    .collect(),
+                assay: match summary.assay {
+                    Assay::Wgs => "WGS",
+                    Assay::Wes => "WES",
+                    Assay::BulkRnaSeq => "Bulk RNA-seq",
+                }
+                .to_owned(),
+                project_context: match summary.context {
+                    ProjectContext::HumanClinical => "human_clinical",
+                    ProjectContext::HumanResearch => "human_research",
+                    ProjectContext::Preclinical => "preclinical",
+                    ProjectContext::Other => "other",
+                    ProjectContext::Unspecified => "unspecified",
+                }
+                .to_owned(),
+            };
+            let project_id = summary.project_id.clone();
+            match project.set_fastq_state("running") {
+                Ok(()) => self.fastq.start(project_id, request),
+                Err(error) => self.set_notice(NoticeKind::Error, error.to_string()),
+            }
+        }
+    }
+
+    fn poll_fastq(&mut self, context: &egui::Context) {
+        let Some(completion) = self.fastq.poll(context) else {
+            return;
+        };
+        let Some(project) = self.active_project.as_mut() else {
+            return;
+        };
+        if project.summary().project_id != completion.project_id {
+            return;
+        }
+        if completion.analysis && completion.cancelled {
+            let _ = project.set_fastq_state("cancelled");
+            "FASTQ run cancelled. Previous saved results remain available."
+                .clone_into(&mut self.fastq.status);
+            return;
+        }
+        match completion.outcome {
+            Ok(fastq_ui::JobOutput::Analysis(result)) => match project.save_fastq_result(&result) {
+                Ok(()) => {
+                    self.fastq.result = Some(*result);
+                    "Complete report and audit event saved together in the encrypted project."
+                        .clone_into(&mut self.fastq.status);
+                }
+                Err(error) => {
+                    let _ = project.set_fastq_state("failed");
+                    self.fastq.status = format!(
+                        "Result not saved: {error}. Previous saved results remain available."
+                    );
+                }
+            },
+            Ok(fastq_ui::JobOutput::Export(path)) => {
+                self.fastq.status = match project.record_event("fastq.report_exported", "success") {
+                    Ok(()) => format!("Export folder published: {}", path.display()),
+                    Err(error) => format!(
+                        "Export folder published: {}. Audit event could not be saved: {error}",
+                        path.display()
+                    ),
+                };
+            }
+            Err(error) => {
+                if completion.analysis {
+                    let _ = project.set_fastq_state("failed");
+                } else {
+                    let _ = project.record_event("fastq.export_stopped", "failed");
+                }
+                self.fastq.status = format!("{error} Previous saved results remain available.");
+            }
+        }
     }
 
     fn start_scan(&mut self, root: PathBuf) {
+        if self.fastq.analysis_running()
+            && let Some(project) = &mut self.active_project
+        {
+            let _ = project.set_fastq_state("cancelled");
+        }
+        self.fastq = fastq_ui::FastqWorkspace::default();
+        self.load_fastq_result();
         self.foundation.invalidate_checks();
         let (sender, receiver) = sync_channel(1);
         let scan_root = root.clone();
@@ -737,6 +876,7 @@ impl SeqQcApp {
                         (Screen::Projects, "Projects"),
                         (Screen::InputDiscovery, "Input discovery"),
                         (Screen::Readiness, "System readiness"),
+                        (Screen::FastqQc, "FASTQ QC"),
                     ] {
                         ui.selectable_value(&mut self.screen, screen, label);
                     }
@@ -775,7 +915,7 @@ impl SeqQcApp {
                 {
                     self.screen = Screen::InputDiscovery;
                 }
-                ui.add_enabled(false, egui::Button::new("QC findings"));
+                ui.selectable_value(&mut self.screen, Screen::FastqQc, "FASTQ QC");
                 if ui
                     .selectable_label(self.screen == Screen::Readiness, "System readiness")
                     .clicked()
@@ -816,6 +956,7 @@ impl SeqQcApp {
                     Screen::Projects => self.projects_content(ui),
                     Screen::InputDiscovery => self.discovery_content(ui),
                     Screen::Readiness => self.readiness_content(ui),
+                    Screen::FastqQc => self.fastq_content(ui),
                 }
             });
         });
@@ -1411,6 +1552,7 @@ impl eframe::App for SeqQcApp {
             }
         }
         self.poll_scan(context);
+        self.poll_fastq(context);
         if self.profile.is_some() {
             if context.input(|input| !input.events.is_empty()) {
                 self.last_activity = Instant::now();

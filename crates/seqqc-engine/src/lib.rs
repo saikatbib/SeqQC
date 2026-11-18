@@ -1,5 +1,7 @@
 //! Trusted workflow policy for `SeqQC` Studio.
 
+pub mod fastq;
+
 /// Operating systems supported by the desktop application.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Platform {
