@@ -202,6 +202,7 @@ impl FastqWorkspace {
         if result.sources.is_empty() {
             return;
         }
+        overview_ui(ui, result, &mut self.selected_file);
         self.selected_file = self.selected_file.min(result.sources.len() - 1);
         egui::ComboBox::from_id_salt("fastq_result_file")
             .selected_text(format!(
@@ -273,4 +274,42 @@ impl FastqWorkspace {
             }
         });
     }
+}
+
+fn overview_ui(ui: &mut egui::Ui, result: &FastqRunResult, selected_file: &mut usize) {
+    egui::CollapsingHeader::new("All-file overview")
+        .default_open(true)
+        .show(ui, |ui| {
+            ui.label("Select a file to inspect its measurements below. Percentages are rounded to two decimals; n/a means unavailable. No biological pass/fail thresholds are applied.");
+            egui::ScrollArea::horizontal()
+                .id_salt("fastq_overview_scroll")
+                .show(ui, |ui| {
+                    egui::Grid::new("fastq_overview")
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for heading in ["File", "Reads", "Bases", "Mean length", "Q20 %", "Q30 %", "GC %", "N %"] {
+                                ui.strong(heading);
+                            }
+                            ui.end_row();
+                            for row in seqqc_reporting::fastq_overview(&result.report) {
+                                let index = result.sources.iter().position(|source| source.artifact_id == row.scope.id);
+                                if ui.selectable_label(index == Some(*selected_file), &row.filename).clicked()
+                                    && let Some(index) = index
+                                {
+                                    *selected_file = index;
+                                }
+                                for (value, percent, decimals) in [
+                                    (row.reads, false, 0), (row.bases, false, 0), (row.mean_length, false, 2),
+                                    (row.q20, true, 2), (row.q30, true, 2), (row.gc, true, 2), (row.n, true, 2),
+                                ] {
+                                    ui.label(value.map_or_else(|| "n/a".to_owned(), |value| {
+                                        let value = if percent { value * 100.0 } else { value };
+                                        format!("{value:.decimals$}")
+                                    }));
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+        });
 }

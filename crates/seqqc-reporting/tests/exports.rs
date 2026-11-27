@@ -69,6 +69,53 @@ fn pdf_paginates_every_metric_and_limitation_without_losing_unicode_identity() {
     fs::remove_dir_all(output).unwrap();
 }
 
+#[test]
+fn fastq_overview_preserves_missingness_and_keeps_each_file_on_its_own_page() {
+    let output = temporary_directory();
+    let mut report = synthetic_report();
+    report.methods[0].id = "seqqc.fastq-descriptive-phred33".to_owned();
+    let mut reads = report.metrics[0].clone();
+    reads.id = "fastq.reads.total".to_owned();
+    reads.method = report.methods[0].clone();
+    reads.label = "sample · λ.fastq · Reads".to_owned();
+    reads.scope.kind = "artifact".to_owned();
+    reads.value = 800.0;
+    let mut q30 = reads.clone();
+    q30.id = "fastq.quality.q30_base_fraction".to_owned();
+    q30.label = "sample · λ.fastq · Q30 bases".to_owned();
+    q30.value = 0.831_157_075_629_747_8;
+    let mut empty = reads.clone();
+    empty.scope.id = "55555555-5555-4555-8555-555555555555".to_owned();
+    empty.label = "empty.fastq · Reads".to_owned();
+    empty.value = 0.0;
+    report.metrics = vec![reads, q30, empty];
+    report.content_digest = content_digest(&report).unwrap();
+    let rows = seqqc_reporting::fastq_overview(&report);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].filename, "sample · λ.fastq");
+    assert_eq!(rows[0].q30, Some(0.831_157_075_629_747_8));
+    assert_eq!(rows[1].reads, Some(0.0));
+    assert_eq!(rows[1].q30, None);
+    assert_eq!(rows[1].gc, None);
+    let paths = export_all(&report, &output).unwrap();
+    let pdf = String::from_utf8(fs::read(paths.pdf).unwrap()).unwrap();
+    let streams = pdf
+        .split("\nstream\n")
+        .skip(1)
+        .map(|chunk| chunk.split("\nendstream").next().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(streams.len(), 4);
+    assert!(streams[0].contains("Q30: 83.12%"));
+    assert!(streams[0].contains("Q30: n/a"));
+    assert!(streams[1].contains("fastq.quality.q30_base_fraction"));
+    assert!(!streams[1].contains("empty.fastq"));
+    assert!(streams[2].contains("empty.fastq"));
+    assert!(!streams[2].contains("fastq.quality.q30_base_fraction"));
+    assert!(streams[3].contains("method and limitations"));
+    assert!(streams[3].contains("Input mapping needs review"));
+    fs::remove_dir_all(output).unwrap();
+}
+
 fn synthetic_report() -> CanonicalReport {
     let timestamp = "2026-08-26T00:00:00Z".to_owned();
     let scope = ReportScope {

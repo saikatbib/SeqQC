@@ -50,6 +50,8 @@ macOS and platform-signed packages are not included in this first prerelease.
   plain and gzip inputs with declared Phred+33 encoding, encrypted results,
   and HTML, PDF, JSON, CSV, and TSV exports. The metrics are descriptive;
   they do not assign assay pass/fail outcomes.
+- An all-file FASTQ overview with selectable file details; FASTQ PDF exports
+  include an overview and separate pages for each file's measurements.
 - No application telemetry, updater, remote assets, HTTP client, local browser
   server, or runtime download path in the native shell.
 - Recursive FASTQ/FQ/GZ, BAM, and CRAM discovery in nested folders and network

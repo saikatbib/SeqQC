@@ -8,6 +8,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod fastq_overview;
+mod fastq_pdf;
+pub use fastq_overview::{FastqOverviewRow, fastq_overview};
+
 /// Evidence status used consistently by every report representation.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -341,6 +345,14 @@ fn quote_delimited(value: &str, delimiter: char) -> String {
 }
 
 fn simple_pdf(report: &CanonicalReport) -> Vec<u8> {
+    if !report.metrics.is_empty()
+        && report
+            .metrics
+            .iter()
+            .all(|metric| metric.method.id == "seqqc.fastq-descriptive-phred33")
+    {
+        return fastq_pdf::render(report);
+    }
     let mut lines = vec![
         "SeqQC Studio - Standalone QC Report".to_owned(),
         report.title.clone(),

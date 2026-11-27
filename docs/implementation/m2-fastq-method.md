@@ -44,3 +44,28 @@ The native qualification build captured the FASTQ screen in three themes at
 These captures are visual evidence for Windows; live assistive technology,
 macOS/Linux qualification for this feature, and deployment sign-off remain
 separate checks.
+
+The first FASTQ implementation passed all seven jobs in the
+[cross-platform CI run](https://github.com/saikatbib/SeqQC/actions/runs/44226787109):
+native workspace tests and native screen qualification on Windows, macOS and
+Linux, plus repository policy. Human reviews and physical deployment checks
+remain pending.
+
+## Multi-file review
+
+The FASTQ page now has an all-file overview showing read/base counts, mean
+length, Q20, Q30, GC and N. Select a filename to view its full metric details.
+The overview uses canonical values, rounds displayed percentages to two decimal
+places, and preserves unavailable measurements as n/a. It does not infer sample
+identity, combine mates, or apply biological acceptance thresholds.
+
+FASTQ PDFs contain an overview, separate file-detail pages, and shared methods
+and limitations. Metric rows and findings stay together when they fit on a
+page; oversized content continues with the same section heading. Raw values
+and metric identifiers remain in the file details. Other report types retain
+their existing PDF layout.
+
+The eight-file operator test export was re-rendered locally without changing its
+112 measurements or report digest. JSON, CSV, TSV and HTML remained byte-identical.
+The PDF has ten pages: overview, eight file pages, and one methods/limitations
+page. This is presentation validation, not an independent scientific approval.
