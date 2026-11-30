@@ -59,13 +59,21 @@ The overview uses canonical values, rounds displayed percentages to two decimal
 places, and preserves unavailable measurements as n/a. It does not infer sample
 identity, combine mates, or apply biological acceptance thresholds.
 
-FASTQ PDFs contain an overview, separate file-detail pages, and shared methods
-and limitations. Metric rows and findings stay together when they fit on a
-page; oversized content continues with the same section heading. Raw values
-and metric identifiers remain in the file details. Other report types retain
-their existing PDF layout.
+The native FASTQ PDF exporter uses the approved professional layout: a summary
+dashboard, Q30 comparison chart, per-file measurement tables, shared methods and
+metric-identifier reference, and a provenance appendix. Two ordinary 14-metric
+files fit on each detail page. Oversized tables paginate with repeated headers
+and artifact context. Missing values remain n/a. Other report types retain their
+existing PDF layout.
 
 The eight-file operator test export was re-rendered locally without changing its
 112 measurements or report digest. JSON, CSV, TSV and HTML remained byte-identical.
-The PDF has ten pages: overview, eight file pages, and one methods/limitations
-page. This is presentation validation, not an independent scientific approval.
+The approved native PDF has seven pages: overview, four detail pages, methods,
+and provenance. Both report.json and source-artifacts.json are embedded as
+attachments and match the companion export files byte for byte. The exporter
+uses standard PDF fonts and vector graphics with no Python runtime, remote
+assets, or new dependencies. Non-ASCII display text uses disclosed Unicode
+escapes, with original text retained in the JSON attachment. Regression tests
+cover oversized Unicode names, PDF syntax escaping, pagination bounds, missing
+values, attachment content, cancellation and export integrity. This is
+presentation validation, not independent scientific approval.

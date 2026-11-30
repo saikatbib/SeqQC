@@ -70,7 +70,7 @@ fn pdf_paginates_every_metric_and_limitation_without_losing_unicode_identity() {
 }
 
 #[test]
-fn fastq_overview_preserves_missingness_and_keeps_each_file_on_its_own_page() {
+fn professional_fastq_pdf_preserves_missingness_and_embeds_canonical_values() {
     let output = temporary_directory();
     let mut report = synthetic_report();
     report.methods[0].id = "seqqc.fastq-descriptive-phred33".to_owned();
@@ -103,16 +103,47 @@ fn fastq_overview_preserves_missingness_and_keeps_each_file_on_its_own_page() {
         .split("\nstream\n")
         .skip(1)
         .map(|chunk| chunk.split("\nendstream").next().unwrap())
+        .filter(|chunk| chunk.starts_with("q\n"))
         .collect::<Vec<_>>();
     assert_eq!(streams.len(), 4);
-    assert!(streams[0].contains("Q30: 83.12%"));
-    assert!(streams[0].contains("Q30: n/a"));
-    assert!(streams[1].contains("fastq.quality.q30_base_fraction"));
-    assert!(!streams[1].contains("empty.fastq"));
-    assert!(streams[2].contains("empty.fastq"));
-    assert!(!streams[2].contains("fastq.quality.q30_base_fraction"));
-    assert!(streams[3].contains("method and limitations"));
-    assert!(streams[3].contains("Input mapping needs review"));
+    assert!(streams[0].contains("83.12%"));
+    assert!(streams[0].contains("n/a"));
+    assert!(streams[1].contains("0.8311570756297478"));
+    assert!(streams[1].contains("empty.fastq"));
+    assert!(streams[2].contains("fastq.quality.q30_base_fraction"));
+    assert!(streams[2].contains("Input mapping needs review"));
+    assert!(streams[3].contains("Provenance & audit record"));
+    assert!(pdf.contains("/Type /EmbeddedFile"));
+    assert!(pdf.contains("/F (report.json)"));
+    fs::remove_dir_all(output).unwrap();
+}
+
+#[test]
+fn professional_pdf_handles_oversized_names_without_off_page_text() {
+    let output = temporary_directory();
+    let mut report = synthetic_report();
+    report.methods[0].id = "seqqc.fastq-descriptive-phred33".to_owned();
+    report.metrics[0].method = report.methods[0].clone();
+    report.metrics[0].id = "fastq.reads.total".to_owned();
+    report.metrics[0].label = format!("λ-{}-) Tj ET.fastq · Reads", "MW".repeat(1_500));
+    report.content_digest = content_digest(&report).unwrap();
+    let paths = export_all(&report, &output).unwrap();
+    let pdf = String::from_utf8(fs::read(paths.pdf).unwrap()).unwrap();
+    for stream in pdf
+        .split("\nstream\n")
+        .skip(1)
+        .filter(|stream| stream.starts_with("q\n"))
+    {
+        for line in stream.split("\nendstream").next().unwrap().lines() {
+            let tokens = line.split_whitespace().collect::<Vec<_>>();
+            if let Some(index) = tokens.iter().position(|token| *token == "Tf") {
+                let y = tokens[index + 2].parse::<f64>().unwrap();
+                assert!((20.0..=820.0).contains(&y), "off-page text at {y}");
+            }
+        }
+    }
+    assert!(pdf.contains("File 1 \\(see overview\\)"));
+    assert!(pdf.contains("/F (report.json)"));
     fs::remove_dir_all(output).unwrap();
 }
 

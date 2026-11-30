@@ -51,7 +51,8 @@ macOS and platform-signed packages are not included in this first prerelease.
   and HTML, PDF, JSON, CSV, and TSV exports. The metrics are descriptive;
   they do not assign assay pass/fail outcomes.
 - An all-file FASTQ overview with selectable file details; FASTQ PDF exports
-  include an overview and separate pages for each file's measurements.
+  include a professional dashboard, Q30 chart, per-file measurement tables,
+  method reference, provenance appendix, and embedded canonical JSON records.
 - No application telemetry, updater, remote assets, HTTP client, local browser
   server, or runtime download path in the native shell.
 - Recursive FASTQ/FQ/GZ, BAM, and CRAM discovery in nested folders and network

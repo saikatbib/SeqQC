@@ -190,7 +190,7 @@ pub fn export_fastq_run_with_cancel<F: FnMut() -> bool>(
     let destination = parent.join(format!("SeqQC-FASTQ-{id}"));
     fs::create_dir(&staging)?;
     let written = (|| {
-        export_all(&result.report, &staging)?;
+        write_exports(&result.report, &staging, Some(&result.sources))?;
         fs::write(
             staging.join("source-artifacts.json"),
             serde_json::to_vec_pretty(&result.sources).map_err(invalid_data)?,
@@ -220,7 +220,14 @@ pub fn export_all(
     report: &CanonicalReport,
     directory: impl AsRef<Path>,
 ) -> io::Result<ExportPaths> {
-    let directory = directory.as_ref();
+    write_exports(report, directory.as_ref(), None)
+}
+
+fn write_exports(
+    report: &CanonicalReport,
+    directory: &Path,
+    sources: Option<&[SourceArtifact]>,
+) -> io::Result<ExportPaths> {
     fs::create_dir_all(directory)?;
     let paths = ExportPaths {
         json: directory.join("report.json"),
@@ -235,7 +242,7 @@ pub fn export_all(
     fs::write(&paths.csv, delimited_metrics(report, ','))?;
     fs::write(&paths.tsv, delimited_metrics(report, '\t'))?;
     fs::write(&paths.html, standalone_html(report))?;
-    fs::write(&paths.pdf, simple_pdf(report))?;
+    fs::write(&paths.pdf, simple_pdf(report, sources))?;
     Ok(paths)
 }
 
@@ -344,14 +351,14 @@ fn quote_delimited(value: &str, delimiter: char) -> String {
     }
 }
 
-fn simple_pdf(report: &CanonicalReport) -> Vec<u8> {
+fn simple_pdf(report: &CanonicalReport, sources: Option<&[SourceArtifact]>) -> Vec<u8> {
     if !report.metrics.is_empty()
         && report
             .metrics
             .iter()
             .all(|metric| metric.method.id == "seqqc.fastq-descriptive-phred33")
     {
-        return fastq_pdf::render(report);
+        return fastq_pdf::render(report, sources);
     }
     let mut lines = vec![
         "SeqQC Studio - Standalone QC Report".to_owned(),

@@ -1,209 +1,389 @@
-//! Per-artifact pages with intact metric/finding blocks and repeated context.
+//! Professional, local FASTQ PDFs generated from the canonical report model.
+// These casts affect drawing coordinates only; canonical numeric values are retained.
+#![allow(clippy::cast_precision_loss)]
+mod font_widths;
+mod layout;
+use crate::{CanonicalReport, FastqOverviewRow, SourceArtifact, encode_pdf, fastq_overview};
+use layout::{Document, Font, MUTED, NAVY, TEAL, WIDTH, wrap};
 
-use std::fmt::Write as _;
-
-use crate::{CanonicalReport, ascii_pdf_text, encode_pdf, fastq_overview, wrapped_pdf_lines};
-
-const PAGE_LINES: usize = 54;
-
-struct Page {
-    title: String,
-    lines: Vec<String>,
+pub(super) fn render(report: &CanonicalReport, sources: Option<&[SourceArtifact]>) -> Vec<u8> {
+    let rows = fastq_overview(report);
+    let mut doc = Document::new();
+    overview(&mut doc, report, &rows);
+    files(&mut doc, report, &rows, sources);
+    methods(&mut doc, report, &rows);
+    provenance(&mut doc, report, sources);
+    encode(&doc.finish(), report, sources)
 }
 
-struct Document {
-    pages: Vec<Page>,
-}
-
-impl Document {
-    fn section(&mut self, title: &str) {
-        self.pages.push(Page {
-            title: title.to_owned(),
-            lines: Vec::new(),
-        });
-    }
-
-    fn block(&mut self, lines: &[String]) {
-        let wrapped = wrapped_pdf_lines(lines);
-        let page = self.pages.last().expect("section started");
-        if !page.lines.is_empty() && page.lines.len() + wrapped.len() > PAGE_LINES {
-            let title = page.title.clone();
-            self.section(&title);
-        }
-        // Oversized blocks still retain every character and repeat the page context.
-        for line in wrapped {
-            if self.pages.last().expect("section started").lines.len() == PAGE_LINES {
-                let title = self.pages.last().expect("section started").title.clone();
-                self.section(&title);
-            }
-            self.pages
-                .last_mut()
-                .expect("section started")
-                .lines
-                .push(line);
-        }
-    }
-}
-
-pub(super) fn render(report: &CanonicalReport) -> Vec<u8> {
-    let mut document = Document { pages: Vec::new() };
-    document.section("FASTQ QC - all-file overview");
-    document.block(&[
-        format!(
-            "Assay: {} | Context: {}",
-            report.assay, report.project_context
+fn overview(doc: &mut Document, report: &CanonicalReport, rows: &[FastqOverviewRow]) {
+    doc.page("FASTQ quality report");
+    doc.paragraph(
+        &format!(
+            "{} | {} | Phred+33 declared",
+            report.assay,
+            report.project_context.replace('_', " ")
         ),
-        format!("Generated: {}", report.generated_at),
-        format!("Source folder: {}", report.input_root),
-        format!("Report: {}", report.report_id),
-        format!("Content digest: {}", report.content_digest),
-        format!("Source manifest digest: {}", report.source_manifest_digest),
-        String::new(),
-        "Phred+33 was declared by the operator. Values are descriptive.".to_owned(),
-        "Not evaluated refers to biological interpretation, not failed computation.".to_owned(),
-        "Percentages below are rounded to two decimals; file pages retain raw values.".to_owned(),
-        "Non-ASCII text is represented with Unicode escape sequences.".to_owned(),
-        String::new(),
+        9.0,
+        Font::Body,
+        NAVY,
+    );
+    doc.paragraph(
+        &format!("Analysis generated {}", report.generated_at),
+        8.0,
+        Font::Body,
+        MUTED,
+    );
+    doc.gap(10.0);
+    doc.cards(&[
+        ("INPUT FILES", rows.len().to_string()),
+        ("READ RECORDS", total(rows.iter().map(|row| row.reads))),
+        ("BASE POSITIONS", total(rows.iter().map(|row| row.bases))),
     ]);
-    let overview = fastq_overview(report);
-    for row in &overview {
-        document.block(&[
-            row.filename.clone(),
-            format!(
-                "Reads: {} | Bases: {} | Mean length: {}",
-                number(row.reads),
-                number(row.bases),
-                number(row.mean_length)
-            ),
-            format!(
-                "Q20: {} | Q30: {} | GC: {} | N: {}",
+    doc.section("01 / Per-file overview");
+    let data = rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.filename.clone(),
+                number(row.reads, 0),
+                number(row.bases, 0),
+                number(row.mean_length, 2),
                 percent(row.q20),
                 percent(row.q30),
                 percent(row.gc),
-                percent(row.n)
-            ),
-            String::new(),
-        ]);
-    }
-    file_pages(&mut document, report, &overview);
-    document.section("FASTQ QC - method and limitations");
-    for finding in report
-        .findings
-        .iter()
-        .filter(|finding| !overview.iter().any(|row| row.scope == finding.scope))
-    {
-        document.block(&[
-            format!("Finding: {} - {}", finding.status.label(), finding.title),
-            finding.observation.clone(),
-            format!("Next: {}", finding.next_action),
-            String::new(),
-        ]);
-    }
-    for method in &report.methods {
-        document.block(&[format!("Method: {} {}", method.id, method.version)]);
-    }
-    document.block(&[String::new()]);
-    for limitation in &report.limitations {
-        document.block(&[limitation.clone(), String::new()]);
-    }
-    document.block(&[
-        "GC and A/C/G/T fractions use called A/C/G/T positions.".to_owned(),
-        "Q20, Q30 and N fractions use all sequence positions.".to_owned(),
-        "Unavailable overview values are marked n/a; no zero is substituted.".to_owned(),
-    ]);
-    encode(&document)
+                percent(row.n),
+            ]
+        })
+        .collect::<Vec<_>>();
+    doc.table(
+        &[
+            "FILE", "READS", "BASES", "MEAN bp", "Q20 %", "Q30 %", "GC %", "N %",
+        ],
+        &[163.0, 41.0, 57.0, 50.0, 50.0, 50.0, 50.0, 50.0],
+        &data,
+        &[1, 2, 3, 4, 5, 6, 7],
+        "Per-file overview (continued)",
+    );
+    doc.paragraph("Summary percentages are rounded to two decimals. File-detail tables retain canonical values.", 7.5, Font::Body, MUTED);
+    chart(doc, rows);
+    doc.section("Interpretation status");
+    doc.paragraph("Measurements were calculated. Assay-specific pass/fail thresholds have not been applied. Project assay and context are operator-selected settings.", 9.0, Font::Body, NAVY);
 }
 
-fn file_pages(
-    document: &mut Document,
+fn chart(doc: &mut Document, rows: &[FastqOverviewRow]) {
+    doc.section("02 / Q30 comparison");
+    let x = 214.0;
+    let width = 283.0;
+    for (index, row) in rows.iter().enumerate() {
+        let mut name = wrap(&row.filename, 165.0, 8.0, Font::Body);
+        if name.len() > 3 {
+            name = wrap(
+                &format!("File {} (see overview)", index + 1),
+                165.0,
+                8.0,
+                Font::Body,
+            );
+        }
+        let height = (name.len().max(1) as f64 * 10.0 + 5.0).max(16.0);
+        if doc.ensure(height + 16.0) {
+            doc.paragraph("Q30 comparison (continued)", 9.0, Font::Bold, TEAL);
+        }
+        for (index, line) in name.iter().enumerate() {
+            doc.text(
+                42.0,
+                doc.y - index as f64 * 10.0,
+                8.0,
+                Font::Body,
+                NAVY,
+                line,
+            );
+        }
+        doc.rect(x, doc.y - 1.0, width, 7.0, "0.95 0.97 0.98");
+        if let Some(value) = row.q30.filter(|value| (0.0..=1.0).contains(value)) {
+            doc.rect(x, doc.y - 1.0, width * value, 7.0, TEAL);
+        }
+        doc.text(506.0, doc.y, 7.5, Font::Mono, TEAL, &percent(row.q30));
+        doc.gap(height);
+    }
+    doc.ensure(14.0);
+    for (offset, label) in [
+        (0.0, "0%"),
+        (width / 2.0 - 7.0, "50%"),
+        (width - 15.0, "100%"),
+    ] {
+        doc.text(x + offset, doc.y, 7.0, Font::Body, MUTED, label);
+    }
+    doc.gap(9.0);
+}
+
+fn files(
+    doc: &mut Document,
     report: &CanonicalReport,
-    overview: &[crate::FastqOverviewRow],
+    rows: &[FastqOverviewRow],
+    sources: Option<&[SourceArtifact]>,
 ) {
-    for (index, row) in overview.iter().enumerate() {
-        document.section(&format!(
-            "FASTQ QC - file {} of {}",
-            index + 1,
-            overview.len()
-        ));
-        document.block(&[
-            row.filename.clone(),
-            format!("Artifact: {}", row.scope.id),
-            "Values calculated; assay-specific interpretation is not evaluated.".to_owned(),
-            String::new(),
-        ]);
-        for metric in report
+    doc.page("File measurements");
+    for row in rows {
+        let metrics = report
             .metrics
             .iter()
             .filter(|metric| metric.scope == row.scope)
-        {
-            let label = metric
-                .label
-                .rsplit_once(" · ")
-                .map_or(metric.label.as_str(), |(_, label)| label);
-            document.block(&[
-                format!("{label}: {} {}", metric.value, metric.unit),
-                format!("  {} | {}", metric.id, metric.status.label()),
-            ]);
-        }
+            .collect::<Vec<_>>();
+        let names = wrap(&row.filename, WIDTH, 11.0, Font::Bold).len();
+        doc.ensure(106.0 + metrics.len() as f64 * 14.0 + names as f64 * 14.0);
+        doc.paragraph(&row.filename, 11.0, Font::Bold, TEAL);
+        doc.paragraph(
+            &format!("Artifact: {}", row.scope.id),
+            7.5,
+            Font::Body,
+            MUTED,
+        );
+        let data = metrics
+            .iter()
+            .map(|metric| {
+                vec![
+                    metric
+                        .label
+                        .rsplit_once(" · ")
+                        .map_or(metric.label.as_str(), |(_, label)| label)
+                        .to_owned(),
+                    metric.value.to_string(),
+                    metric.unit.clone(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        doc.table(
+            &["MEASUREMENT", "CANONICAL VALUE", "UNIT"],
+            &[237.0, 183.0, 91.0],
+            &data,
+            &[1],
+            &format!("Artifact: {}", row.scope.id),
+        );
         for finding in report
             .findings
             .iter()
             .filter(|finding| finding.scope == row.scope)
         {
-            document.block(&[
-                String::new(),
-                format!("Finding: {} - {}", finding.status.label(), finding.title),
-                finding.observation.clone(),
-                format!("Next: {}", finding.next_action),
-            ]);
+            doc.paragraph(
+                &format!("{}: {}", finding.status.label(), finding.observation),
+                7.5,
+                Font::Body,
+                MUTED,
+            );
+            doc.paragraph(
+                &format!("Next: {}", finding.next_action),
+                7.5,
+                Font::Body,
+                MUTED,
+            );
         }
+        if let Some(source) = sources.and_then(|sources| {
+            sources
+                .iter()
+                .find(|source| source.artifact_id == row.scope.id)
+        }) {
+            doc.paragraph(
+                &format!("{} bytes | {}", source.bytes, source.sha256),
+                7.0,
+                Font::Mono,
+                MUTED,
+            );
+        }
+        doc.gap(9.0);
     }
 }
 
-fn number(value: Option<f64>) -> String {
-    value.map_or_else(|| "n/a".to_owned(), |value| value.to_string())
+fn methods(doc: &mut Document, report: &CanonicalReport, rows: &[FastqOverviewRow]) {
+    doc.page("Method & interpretation");
+    for method in &report.methods {
+        doc.paragraph(
+            &format!("Method: {} | Version: {}", method.id, method.version),
+            9.0,
+            Font::Body,
+            NAVY,
+        );
+    }
+    doc.section("How to read the measurements");
+    for text in [
+        "Yield and length: reads count complete FASTQ records. Base positions include all sequence positions. Lengths are reported in bases.",
+        "Quality fractions: Q20 and Q30 count positions at or above the respective Phred score and divide by all base positions.",
+        "Composition: GC and A/C/G/T fractions use called A/C/G/T positions. N uses all sequence positions.",
+        "Missingness and status: undefined values are n/a, never substituted with zero. Not evaluated refers to biological interpretation, not failed computation.",
+    ] {
+        doc.paragraph(text, 8.5, Font::Body, NAVY);
+    }
+    doc.section("Metric identifier reference");
+    let mut seen = std::collections::BTreeSet::new();
+    let data = report
+        .metrics
+        .iter()
+        .filter(|metric| seen.insert(&metric.id))
+        .map(|metric| {
+            vec![
+                metric
+                    .label
+                    .rsplit_once(" · ")
+                    .map_or(metric.label.as_str(), |(_, label)| label)
+                    .to_owned(),
+                metric.id.clone(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    doc.table(
+        &["MEASUREMENT", "CANONICAL IDENTIFIER"],
+        &[210.0, 301.0],
+        &data,
+        &[],
+        "Metric identifier reference (continued)",
+    );
+    doc.section("Limitations");
+    for (index, limitation) in report.limitations.iter().enumerate() {
+        doc.paragraph(
+            &format!("{}. {limitation}", index + 1),
+            8.0,
+            Font::Body,
+            MUTED,
+        );
+    }
+    for finding in report
+        .findings
+        .iter()
+        .filter(|finding| !rows.iter().any(|row| row.scope == finding.scope))
+    {
+        doc.section(&finding.title);
+        doc.paragraph(
+            &format!("{}: {}", finding.status.label(), finding.observation),
+            8.0,
+            Font::Body,
+            NAVY,
+        );
+        doc.paragraph(
+            &format!("Next: {}", finding.next_action),
+            8.0,
+            Font::Body,
+            MUTED,
+        );
+    }
+    doc.paragraph("Non-ASCII characters are displayed as Unicode escape sequences. Original text and exact values remain in the embedded JSON record.", 7.5, Font::Body, MUTED);
 }
 
+fn provenance(doc: &mut Document, report: &CanonicalReport, sources: Option<&[SourceArtifact]>) {
+    doc.page("Provenance & audit record");
+    for (label, value) in [
+        ("Report ID", &report.report_id),
+        ("Source run ID", &report.source_run_id),
+        ("Generated at (UTC)", &report.generated_at),
+        ("Input folder (canonical)", &report.input_root),
+        ("Report content digest", &report.content_digest),
+        ("Source manifest digest", &report.source_manifest_digest),
+    ] {
+        doc.ensure(45.0);
+        doc.paragraph(label, 8.0, Font::Bold, MUTED);
+        doc.paragraph(value, 7.5, Font::Mono, NAVY);
+    }
+    if let Some(sources) = sources {
+        doc.section("Source file fingerprints");
+        for source in sources {
+            doc.ensure(58.0);
+            doc.paragraph(&source.relative_path, 9.0, Font::Bold, NAVY);
+            doc.paragraph(
+                &format!("{} bytes | {}", source.bytes, source.artifact_id),
+                7.5,
+                Font::Body,
+                MUTED,
+            );
+            doc.paragraph(&source.sha256, 7.0, Font::Mono, MUTED);
+        }
+        doc.paragraph("Original report.json and source-artifacts.json are embedded as PDF attachments. They retain full values, identifiers, explanations and source fingerprints.", 8.0, Font::Body, MUTED);
+    } else {
+        doc.paragraph("The original report.json is embedded as a PDF attachment. A source manifest was not supplied to this rendering.", 8.0, Font::Body, MUTED);
+    }
+}
+
+fn number(value: Option<f64>, decimals: usize) -> String {
+    value.map_or_else(
+        || "n/a".to_owned(),
+        |value| {
+            let value = format!("{value:.decimals$}");
+            if decimals != 0 {
+                return value;
+            }
+            let mut grouped = String::new();
+            for (index, digit) in value.chars().enumerate() {
+                if index > 0
+                    && (value.len() - index).is_multiple_of(3)
+                    && digit.is_ascii_digit()
+                    && !grouped.ends_with('-')
+                {
+                    grouped.push(',');
+                }
+                grouped.push(digit);
+            }
+            grouped
+        },
+    )
+}
 fn percent(value: Option<f64>) -> String {
     value.map_or_else(
         || "n/a".to_owned(),
         |value| format!("{:.2}%", value * 100.0),
     )
 }
+fn total(values: impl Iterator<Item = Option<f64>>) -> String {
+    values
+        .collect::<Option<Vec<_>>>()
+        .map(|values| values.iter().sum::<f64>())
+        .filter(|value| value.is_finite() && *value <= 9_007_199_254_740_992.0)
+        .map_or_else(|| "n/a".to_owned(), |value| number(Some(value), 0))
+}
 
-fn encode(document: &Document) -> Vec<u8> {
-    let kids = (0..document.pages.len())
-        .map(|index| format!("{} 0 R", 5 + index * 2))
+fn encode(
+    pages: &[String],
+    report: &CanonicalReport,
+    sources: Option<&[SourceArtifact]>,
+) -> Vec<u8> {
+    let kids = (0..pages.len())
+        .map(|index| format!("{} 0 R", 6 + index * 2))
         .collect::<Vec<_>>()
         .join(" ");
     let mut objects = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        format!(
-            "<< /Type /Pages /Kids [{kids}] /Count {} >>",
-            document.pages.len()
-        ),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>".to_owned(),
+        String::new(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>".to_owned(),
     ];
-    for (index, page) in document.pages.iter().enumerate() {
-        let mut stream = format!(
-            "0.03 0.25 0.28 rg BT /F2 17 Tf 48 788 Td ({}) Tj ET 0.1 0.15 0.18 rg BT /F1 9.5 Tf 48 754 Td 12 TL ",
-            ascii_pdf_text(&page.title)
-        );
-        for line in &page.lines {
-            let _ = write!(stream, "({}) Tj T* ", ascii_pdf_text(line));
-        }
-        let _ = write!(
-            stream,
-            "ET BT /F1 9 Tf 48 35 Td (SeqQC Studio | Page {} of {}) Tj ET",
-            index + 1,
-            document.pages.len()
-        );
-        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {} 0 R >>", 6 + index * 2));
+    for (index, stream) in pages.iter().enumerate() {
+        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents {} 0 R >>", 7 + index*2));
         objects.push(format!(
             "<< /Length {} >>\nstream\n{stream}\nendstream",
             stream.len()
         ));
     }
+    let mut attachments = vec![(
+        "report.json",
+        serde_json::to_string_pretty(report).expect("canonical model serializes"),
+    )];
+    if let Some(sources) = sources {
+        attachments.push((
+            "source-artifacts.json",
+            serde_json::to_string_pretty(sources).expect("source manifest serializes"),
+        ));
+    }
+    let mut names = Vec::new();
+    for (name, data) in attachments {
+        let embedded = objects.len() + 1;
+        objects.push(format!("<< /Type /EmbeddedFile /Subtype /application#2Fjson /Length {} >>\nstream\n{data}\nendstream", data.len()));
+        let spec = objects.len() + 1;
+        objects.push(format!(
+            "<< /Type /Filespec /F ({name}) /UF ({name}) /EF << /F {embedded} 0 R >> >>"
+        ));
+        names.push(format!("({name}) {spec} 0 R"));
+    }
+    objects[0] = format!(
+        "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [{}] >> >> >>",
+        names.join(" ")
+    );
     encode_pdf(&objects)
 }

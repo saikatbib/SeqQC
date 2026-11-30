@@ -83,6 +83,11 @@ fn hand_derived_values_export_from_one_verified_model() {
     let tsv = fs::read_to_string(output.join("metrics.tsv")).unwrap();
     let html = fs::read_to_string(output.join("report.html")).unwrap();
     let pdf = fs::read(output.join("report.pdf")).unwrap();
+    let pdf_text = String::from_utf8_lossy(&pdf);
+    assert!(pdf_text.contains("/F (report.json)"));
+    assert!(pdf_text.contains("/F (source-artifacts.json)"));
+    assert!(pdf_text.contains(&serde_json::to_string_pretty(&result.report).unwrap()));
+    assert!(pdf_text.contains(&serde_json::to_string_pretty(&result.sources).unwrap()));
     assert!(csv.contains("'=1+1.fastq"));
     assert!(tsv.contains("'=1+1.fastq"));
     for metric in &result.report.metrics {
