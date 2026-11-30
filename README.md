@@ -51,7 +51,8 @@ macOS and platform-signed packages are not included in this first prerelease.
   and HTML, PDF, JSON, CSV, and TSV exports. The metrics are descriptive;
   they do not assign assay pass/fail outcomes.
 - An all-file FASTQ overview with selectable file details; FASTQ PDF exports
-  include a professional dashboard, Q30 chart, per-file measurement tables,
+  include a professional dashboard, Q20/Q30 comparisons, read-length range
+  plots, per-file A/C/G/T composition donuts, measurement tables,
   method reference, provenance appendix, and embedded canonical JSON records.
 - No application telemetry, updater, remote assets, HTTP client, local browser
   server, or runtime download path in the native shell.

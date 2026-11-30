@@ -1,6 +1,7 @@
 //! Professional, local FASTQ PDFs generated from the canonical report model.
 // These casts affect drawing coordinates only; canonical numeric values are retained.
 #![allow(clippy::cast_precision_loss)]
+mod charts;
 mod font_widths;
 mod layout;
 use crate::{CanonicalReport, FastqOverviewRow, SourceArtifact, encode_pdf, fastq_overview};
@@ -10,6 +11,7 @@ pub(super) fn render(report: &CanonicalReport, sources: Option<&[SourceArtifact]
     let rows = fastq_overview(report);
     let mut doc = Document::new();
     overview(&mut doc, report, &rows);
+    charts::pages(&mut doc, report, &rows);
     files(&mut doc, report, &rows, sources);
     methods(&mut doc, report, &rows);
     provenance(&mut doc, report, sources);

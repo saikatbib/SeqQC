@@ -68,8 +68,9 @@ existing PDF layout.
 
 The eight-file operator test export was re-rendered locally without changing its
 112 measurements or report digest. JSON, CSV, TSV and HTML remained byte-identical.
-The approved native PDF has seven pages: overview, four detail pages, methods,
-and provenance. Both report.json and source-artifacts.json are embedded as
+The chart-enhanced native PDF has nine pages: overview, quality/read-length
+comparisons, called-base composition, four detail pages, methods and provenance.
+Both report.json and source-artifacts.json are embedded as
 attachments and match the companion export files byte for byte. The exporter
 uses standard PDF fonts and vector graphics with no Python runtime, remote
 assets, or new dependencies. Non-ASCII display text uses disclosed Unicode
@@ -77,3 +78,14 @@ escapes, with original text retained in the JSON attachment. Regression tests
 cover oversized Unicode names, PDF syntax escaping, pagination bounds, missing
 values, attachment content, cancellation and export integrity. This is
 presentation validation, not independent scientific approval.
+
+The added charts derive only from saved metrics. Q20 and Q30 use paired bars
+on a shared 0-100% axis; they are inclusive fractions and are not stacked.
+Read-length plots show minimum/maximum spans with a mean marker on a common
+axis, without inferring distributions. Per-file donuts show A/C/G/T among
+called bases only. N is separately labeled against all base positions; other
+IUPAC ambiguities are excluded from the donuts. Complete fractions must sum
+to one within 1e-9 before a donut is drawn. Missing, non-finite, incomplete or
+invalid fractions remain n/a. Rounded labels supplement the full-precision
+tables and embedded canonical records. No thresholds or pass/fail judgments
+are introduced by chart colors.

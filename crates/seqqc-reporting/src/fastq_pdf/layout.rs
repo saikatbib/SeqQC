@@ -110,6 +110,48 @@ impl Document {
         );
     }
 
+    pub fn line(&mut self, from: (f64, f64), to: (f64, f64), color: &str, width: f64) {
+        let _ = writeln!(
+            self.stream(),
+            "{color} RG {width} w {:.2} {:.2} m {:.2} {:.2} l S",
+            from.0,
+            from.1,
+            to.0,
+            to.1
+        );
+    }
+
+    pub fn sector(&mut self, center: (f64, f64), radius: f64, start: f64, sweep: f64, color: &str) {
+        let (cx, cy) = center;
+        let segments = (sweep.abs() / std::f64::consts::FRAC_PI_2).ceil().max(1.0) as usize;
+        let delta = sweep / segments as f64;
+        let (sin, cos) = start.sin_cos();
+        let _ = write!(
+            self.stream(),
+            "{color} rg {cx:.2} {cy:.2} m {:.2} {:.2} l ",
+            cx + radius * cos,
+            cy + radius * sin
+        );
+        for index in 0..segments {
+            let a = start + index as f64 * delta;
+            let b = a + delta;
+            let k = 4.0 / 3.0 * (delta / 4.0).tan();
+            let (sa, ca) = a.sin_cos();
+            let (sb, cb) = b.sin_cos();
+            let _ = write!(
+                self.stream(),
+                "{:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c ",
+                cx + radius * (ca - k * sa),
+                cy + radius * (sa + k * ca),
+                cx + radius * (cb + k * sb),
+                cy + radius * (sb - k * cb),
+                cx + radius * cb,
+                cy + radius * sb
+            );
+        }
+        self.stream().push_str("h f\n");
+    }
+
     pub fn cards(&mut self, values: &[(&str, String)]) {
         self.ensure(70.0);
         let width = (WIDTH - 20.0) / 3.0;

@@ -105,14 +105,16 @@ fn professional_fastq_pdf_preserves_missingness_and_embeds_canonical_values() {
         .map(|chunk| chunk.split("\nendstream").next().unwrap())
         .filter(|chunk| chunk.starts_with("q\n"))
         .collect::<Vec<_>>();
-    assert_eq!(streams.len(), 4);
+    assert_eq!(streams.len(), 6);
     assert!(streams[0].contains("83.12%"));
     assert!(streams[0].contains("n/a"));
-    assert!(streams[1].contains("0.8311570756297478"));
-    assert!(streams[1].contains("empty.fastq"));
-    assert!(streams[2].contains("fastq.quality.q30_base_fraction"));
-    assert!(streams[2].contains("Input mapping needs review"));
-    assert!(streams[3].contains("Provenance & audit record"));
+    assert!(streams[1].contains("Quality & read length"));
+    assert!(streams[2].contains("Called-base composition"));
+    assert!(streams[3].contains("0.8311570756297478"));
+    assert!(streams[3].contains("empty.fastq"));
+    assert!(streams[4].contains("fastq.quality.q30_base_fraction"));
+    assert!(streams[4].contains("Input mapping needs review"));
+    assert!(streams[5].contains("Provenance & audit record"));
     assert!(pdf.contains("/Type /EmbeddedFile"));
     assert!(pdf.contains("/F (report.json)"));
     fs::remove_dir_all(output).unwrap();
