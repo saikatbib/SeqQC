@@ -4,7 +4,7 @@ import groovy.json.JsonSlurper
 import java.nio.file.Paths
 
 process INSPECT_INPUT {
-    tag input_id
+    tag { input_id }
     cpus params.cpus
     memory "${params.memory_mib * 1024L * 1024L} B"
     time "${params.wall_minutes} min"
