@@ -5085,8 +5085,10 @@ dependencies = [
 name = "seqqc-execution"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "seqqc-discovery",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -5107,6 +5109,7 @@ dependencies = [
  "rfd 0.17.2",
  "seqqc-discovery",
  "seqqc-engine",
+ "seqqc-execution",
  "seqqc-projects",
  "seqqc-reporting",
  "zeroize",

@@ -1,4 +1,5 @@
 //! Scheduler-neutral, offline job-package rendering for `SeqQC`.
+pub mod pipelines;
 
 use std::fmt;
 use std::fs;

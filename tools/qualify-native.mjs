@@ -14,8 +14,8 @@ const binary = path.resolve(options.binary);
 const output = path.resolve(options.output);
 await mkdir(output, { recursive: true });
 const results = { schema_version: '1.0.0', captured_at: new Date().toISOString(), platform: process.platform, architecture: process.arch, binary_sha256: createHash('sha256').update(await readFile(binary)).digest('hex'), scope: 'Synthetic native-framebuffer screenshots; no human usability or screen-reader certification', snapshots: [] };
-const scenes = (options.scenes ?? 'locked,overview,projects,inputs,readiness,recovery,large,fastq').split(',');
-if (scenes.some(scene => !['locked', 'overview', 'projects', 'inputs', 'readiness', 'recovery', 'large', 'fastq'].includes(scene))) throw new Error('Unknown synthetic scene');
+const scenes = (options.scenes ?? 'locked,overview,projects,inputs,readiness,recovery,large,fastq,pipelines').split(',');
+if (scenes.some(scene => !['locked', 'overview', 'projects', 'inputs', 'readiness', 'recovery', 'large', 'fastq', 'pipelines'].includes(scene))) throw new Error('Unknown synthetic scene');
 
 function run(command, args, env) {
   return new Promise((resolve, reject) => {

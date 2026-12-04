@@ -169,6 +169,7 @@ pub fn configure(mut app: SeqQcApp, context: &egui::Context) -> io::Result<SeqQc
             Screen::Projects
         }
         "readiness" => Screen::Readiness,
+        "pipelines" => Screen::PipelineProjects,
         "fastq" => {
             let discovery = app.discovery.as_ref().expect("fixture discovered");
             let request = seqqc_engine::fastq::FastqRunRequest {

@@ -20,6 +20,7 @@ use zeroize::Zeroize;
 
 mod fastq_ui;
 mod foundation;
+mod pipeline_ui;
 #[cfg(feature = "qualification")]
 mod qualification;
 use foundation::{Foundation, Simulation};
@@ -123,6 +124,7 @@ enum Screen {
     InputDiscovery,
     Readiness,
     FastqQc,
+    PipelineProjects,
 }
 
 struct ScanJob {
@@ -195,6 +197,7 @@ struct RecoveryRequest {
 }
 
 struct SeqQcApp {
+    pipelines: pipeline_ui::PipelineWorkspace,
     fastq: fastq_ui::FastqWorkspace,
     #[cfg(feature = "qualification")]
     qa_capture: qualification::Capture,
@@ -239,6 +242,7 @@ impl SeqQcApp {
         };
 
         Self {
+            pipelines: pipeline_ui::PipelineWorkspace::default(),
             fastq: fastq_ui::FastqWorkspace::default(),
             #[cfg(feature = "qualification")]
             qa_capture: qualification::Capture::default(),
@@ -564,6 +568,7 @@ impl SeqQcApp {
     }
 
     fn clear_discovery(&mut self) {
+        self.pipelines = pipeline_ui::PipelineWorkspace::default();
         if self.fastq.analysis_running()
             && let Some(project) = self.active_project.as_mut()
         {
@@ -625,6 +630,74 @@ impl SeqQcApp {
                 };
             }
         }
+    }
+
+    fn pipeline_content(&mut self, ui: &mut egui::Ui) {
+        if let Some(project) = &self.active_project {
+            ui.label(format!("Project: {}", project.summary().display_name));
+        }
+        if let Some(discovery) = &self.discovery {
+            ui.label(format!(
+                "Discovered input folder: {}",
+                discovery.root.display()
+            ));
+        }
+        let files = self
+            .discovery
+            .as_ref()
+            .map_or(0, |discovery| discovery.files.len());
+        if self.pipelines.ui(ui, self.active_project.is_some(), files)
+            && let Some(parent) = rfd::FileDialog::new()
+                .set_title("Choose workflow project export parent")
+                .pick_folder()
+            && let (Some(project), Some(discovery)) = (&self.active_project, &self.discovery)
+        {
+            let summary = project.summary();
+            let project = seqqc_execution::pipelines::PipelineProject {
+                project_id: summary.project_id.clone(),
+                display_name: summary.display_name.clone(),
+                assay: match summary.assay {
+                    Assay::Wgs => "WGS",
+                    Assay::Wes => "WES",
+                    Assay::BulkRnaSeq => "Bulk RNA-seq",
+                }
+                .to_owned(),
+                context: match summary.context {
+                    ProjectContext::HumanClinical => "human_clinical",
+                    ProjectContext::HumanResearch => "human_research",
+                    ProjectContext::Preclinical => "preclinical",
+                    ProjectContext::Other => "other",
+                    ProjectContext::Unspecified => "unspecified",
+                }
+                .to_owned(),
+            };
+            self.pipelines.start(project, discovery.clone(), parent);
+        }
+    }
+
+    fn poll_pipeline(&mut self, context: &egui::Context) {
+        let Some(completion) = self.pipelines.poll(context) else {
+            return;
+        };
+        let Some(project) = self.active_project.as_mut() else {
+            return;
+        };
+        if project.summary().project_id != completion.project_id {
+            return;
+        }
+        self.pipelines.status = match completion.outcome {
+            Ok(path) => match project.record_event("workflow.projects_exported", "success") {
+                Ok(()) => format!("Workflow starter projects exported: {}", path.display()),
+                Err(error) => format!(
+                    "Projects exported: {}. Audit event could not be saved: {error}",
+                    path.display()
+                ),
+            },
+            Err(error) => {
+                let _ = project.record_event("workflow.export_stopped", "failed");
+                error
+            }
+        };
     }
 
     fn fastq_content(&mut self, ui: &mut egui::Ui) {
@@ -730,6 +803,7 @@ impl SeqQcApp {
     }
 
     fn start_scan(&mut self, root: PathBuf) {
+        self.pipelines = pipeline_ui::PipelineWorkspace::default();
         if self.fastq.analysis_running()
             && let Some(project) = &mut self.active_project
         {
@@ -877,6 +951,7 @@ impl SeqQcApp {
                         (Screen::InputDiscovery, "Input discovery"),
                         (Screen::Readiness, "System readiness"),
                         (Screen::FastqQc, "FASTQ QC"),
+                        (Screen::PipelineProjects, "Workflow projects"),
                     ] {
                         ui.selectable_value(&mut self.screen, screen, label);
                     }
@@ -916,6 +991,11 @@ impl SeqQcApp {
                     self.screen = Screen::InputDiscovery;
                 }
                 ui.selectable_value(&mut self.screen, Screen::FastqQc, "FASTQ QC");
+                ui.selectable_value(
+                    &mut self.screen,
+                    Screen::PipelineProjects,
+                    "Workflow projects",
+                );
                 if ui
                     .selectable_label(self.screen == Screen::Readiness, "System readiness")
                     .clicked()
@@ -955,6 +1035,7 @@ impl SeqQcApp {
                     Screen::Overview => self.overview_content(ui),
                     Screen::Projects => self.projects_content(ui),
                     Screen::InputDiscovery => self.discovery_content(ui),
+                    Screen::PipelineProjects => self.pipeline_content(ui),
                     Screen::Readiness => self.readiness_content(ui),
                     Screen::FastqQc => self.fastq_content(ui),
                 }
@@ -1553,6 +1634,7 @@ impl eframe::App for SeqQcApp {
         }
         self.poll_scan(context);
         self.poll_fastq(context);
+        self.poll_pipeline(context);
         if self.profile.is_some() {
             if context.input(|input| !input.events.is_empty()) {
                 self.last_activity = Instant::now();

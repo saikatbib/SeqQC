@@ -31,6 +31,44 @@ jobs:
           name: seqqc-sbom
           path: artifacts/sbom/seqqc.cdx.json
 
+  workflow-starters:
+    name: Workflow starter execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned qualification engines
+        shell: bash
+        run: |
+          python -m pip install 'snakemake==9.27.2'
+          mkdir -p target/workflow-tools
+          curl --fail --location --retry 3 https://github.com/nextflow-io/nextflow/releases/download/v25.10.4/nextflow-25.10.4-dist -o target/workflow-tools/nextflow
+          printf '%s  %s\n' '60db869a7618783e3ee60183a2b0c6c50ffc67221eabec60800b904991786aaa' 'target/workflow-tools/nextflow' | sha256sum --check
+          chmod +x target/workflow-tools/nextflow
+          echo "$GITHUB_WORKSPACE/target/workflow-tools" >> "$GITHUB_PATH"
+      - name: Generate and execute isolated synthetic starter projects
+        env:
+          NXF_OFFLINE: 'true'
+          NXF_DISABLE_CHECK_LATEST: 'true'
+        run: |
+          nextflow -version
+          snakemake --version
+          cargo run --locked --package seqqc-execution --example pipeline_fixture -- target/workflow-fixture
+          python tools/check-pipeline-starters.py target/workflow-fixture --run-engines
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workflow-starter-qualification
+          path: target/workflow-fixture
+          retention-days: 7
+
   native-test:
     strategy:
       fail-fast: false

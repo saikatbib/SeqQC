@@ -58,6 +58,9 @@ macOS and platform-signed packages are not included in this first prerelease.
   server, or runtime download path in the native shell.
 - Recursive FASTQ/FQ/GZ, BAM, and CRAM discovery in nested folders and network
   mappings exposed by the operating system.
+- Export self-contained Nextflow and Snakemake starter projects from the input
+  scan, with portable manifests, resource settings, optional SHA-256 checks,
+  and unconfirmed pairing proposals. See [workflow starters](docs/implementation/workflow-starters.md).
 - Conservative paired-end and lane proposals that disclose missing or
   duplicate mates instead of silently choosing.
 - Streamed structural inspection without loading full sequencing files into

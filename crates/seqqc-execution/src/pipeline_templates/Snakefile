@@ -1,0 +1,43 @@
+import sys
+from math import ceil
+from pathlib import Path
+
+configfile: "config.json"
+sys.path.insert(0, str(Path(workflow.basedir) / "scripts"))
+from inspect_input import load_inputs, inspect_file
+
+if type(config.get("compute_sha256")) is not bool:
+    raise ValueError("compute_sha256 must be a JSON boolean")
+for field in ("cpus", "memory_mib", "wall_minutes", "max_parallel_tasks"):
+    if type(config.get(field)) is not int or config[field] < 1:
+        raise ValueError(f"{field} must be a positive integer")
+
+INPUTS = load_inputs(config["manifest"], config["input_root"])
+RESULTS = str(Path(config["results_dir"]) / "inventory" / "{input_id}.json")
+
+rule all:
+    input:
+        expand(RESULTS, input_id=list(INPUTS))
+
+rule inspect_input:
+    input:
+        data=lambda wildcards: INPUTS[wildcards.input_id]["execution_path"],
+        helper="scripts/inspect_input.py"
+    output:
+        RESULTS
+    wildcard_constraints:
+        input_id="input_[0-9]{6}"
+    params:
+        expected_bytes=lambda wildcards: INPUTS[wildcards.input_id]["expected_bytes"],
+        kind=lambda wildcards: INPUTS[wildcards.input_id]["kind"],
+        compute_sha256=config["compute_sha256"]
+    threads:
+        config["cpus"]
+    resources:
+        mem_mb=ceil(config["memory_mib"] * 1048576 / 1000000),
+        runtime=config["wall_minutes"]
+    run:
+        inspect_file(input.data, output[0], wildcards.input_id, params.kind, params.expected_bytes, params.compute_sha256)
+
+# Add scientific rules downstream of inspect_input. Inputs are independent files;
+# proposed sample/mate/lane metadata in inputs.json has not been confirmed.
