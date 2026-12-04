@@ -1,7 +1,6 @@
 #![allow(linker_messages)]
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
 use seqqc_engine::fastq::{FastqInput, FastqRunRequest, run};
@@ -10,14 +9,7 @@ use seqqc_reporting::{EvidenceStatus, export_fastq_run, export_fastq_run_with_ca
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "seqqc-fastq-run-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path = std::env::temp_dir().join(format!("seqqc-fastq-run-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }

@@ -135,9 +135,14 @@ fn cancelled_invalid_and_changed_exports_never_publish_partial_projects() {
         export_pipeline_projects(&project(), &discovery, &options, &fixture.0, || false).is_err()
     );
     discovery.files.pop();
+    let brace_root = fixture.0.join("brace{input}");
+    fs::create_dir(&brace_root).unwrap();
+    fs::write(brace_root.join("B.fastq"), b"synthetic").unwrap();
+    let braces = seqqc_discovery::discover(&brace_root).unwrap();
+    assert!(export_pipeline_projects(&project(), &braces, &options, &fixture.0, || false).is_err());
     fs::write(root.join("A.fastq"), b"changed and larger").unwrap();
     assert!(
         export_pipeline_projects(&project(), &discovery, &options, &fixture.0, || false).is_err()
     );
-    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
 }

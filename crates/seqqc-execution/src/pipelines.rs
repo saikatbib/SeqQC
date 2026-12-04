@@ -81,6 +81,21 @@ pub fn export_pipeline_projects<F: Fn() -> bool>(
 ) -> io::Result<PathBuf> {
     validate(project, options)?;
     let manifest = manifest(discovery, &cancelled)?;
+    if options.snakemake
+        && (discovery.root.to_string_lossy().contains(['{', '}'])
+            || manifest
+                .inputs
+                .iter()
+                .any(|input| input.relative_path.contains(['{', '}']))
+            || options
+                .execution_root
+                .as_ref()
+                .is_some_and(|root| root.contains(['{', '}'])))
+    {
+        return Err(invalid(
+            "Snakemake treats braces in input paths as wildcards. Use paths without { or }, or export Nextflow only.",
+        ));
+    }
     let execution_root = options
         .execution_root
         .clone()

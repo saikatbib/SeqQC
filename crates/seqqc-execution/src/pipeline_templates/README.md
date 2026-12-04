@@ -27,6 +27,8 @@ quality analysis, BAM/CRAM decoding, alignment, or assay-specific analysis.
    Relative subdirectory paths are preserved. For WSL, map a Windows input folder
    to its actual mounted path, for example `/mnt/d/data/fastq`. For a server,
    use the server-visible mounted folder. SeqQC does not copy sequencing data.
+   Snakemake input paths must not contain `{` or `}` (wildcard syntax).
+   Nextflow-only exports support these characters.
 3. Install/cache the workflow engine in that environment. The Nextflow starter
    targets Nextflow 25.10.4 with Java 21 and Python 3.10+. The Snakemake starter
    targets Snakemake 9.27.2 and its supported Python environment. Run Nextflow on

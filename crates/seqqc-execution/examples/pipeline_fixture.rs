@@ -20,7 +20,7 @@ fn main() -> io::Result<()> {
         "ambiguous_R1.fastq",
         "ambiguous_R1.fq",
         "ambiguous_R2.fastq",
-        "λ quotes' dollars$ [x] {y}; `literal`.fastq",
+        "λ quotes' dollars$ [x] (y); `literal`.fastq",
     ] {
         fs::write(nested.join(name), b"@synthetic\nACGT\n+\nIIII\n")?;
     }
