@@ -18,6 +18,7 @@ use seqqc_projects::{
 };
 use zeroize::Zeroize;
 
+mod alignment_ui;
 mod fastq_ui;
 mod foundation;
 mod pipeline_ui;
@@ -124,6 +125,7 @@ enum Screen {
     InputDiscovery,
     Readiness,
     FastqQc,
+    AlignmentQc,
     PipelineProjects,
 }
 
@@ -199,6 +201,7 @@ struct RecoveryRequest {
 struct SeqQcApp {
     pipelines: pipeline_ui::PipelineWorkspace,
     fastq: fastq_ui::FastqWorkspace,
+    alignment: alignment_ui::AlignmentWorkspace,
     #[cfg(feature = "qualification")]
     qa_capture: qualification::Capture,
     recovery: Option<RecoveryRequest>,
@@ -244,6 +247,7 @@ impl SeqQcApp {
         Self {
             pipelines: pipeline_ui::PipelineWorkspace::default(),
             fastq: fastq_ui::FastqWorkspace::default(),
+            alignment: alignment_ui::AlignmentWorkspace::default(),
             #[cfg(feature = "qualification")]
             qa_capture: qualification::Capture::default(),
             recovery: None,
@@ -575,6 +579,12 @@ impl SeqQcApp {
             let _ = project.set_fastq_state("cancelled");
         }
         self.fastq = fastq_ui::FastqWorkspace::default();
+        if self.alignment.analysis_running()
+            && let Some(project) = self.active_project.as_mut()
+        {
+            let _ = project.set_alignment_state("cancelled");
+        }
+        self.alignment = alignment_ui::AlignmentWorkspace::default();
         if self.foundation.simulation.active()
             && let Some(project) = self.active_project.as_mut()
         {
@@ -611,6 +621,7 @@ impl SeqQcApp {
             }
         }
         self.load_fastq_result();
+        self.load_alignment_result();
     }
 
     fn load_fastq_result(&mut self) {
@@ -626,6 +637,25 @@ impl SeqQcApp {
                     "running" => "A previous FASTQ run was interrupted. The last completed report is retained; rescan and run again.".to_owned(),
                     "failed" => "The previous FASTQ run failed; the last completed report is retained.".to_owned(),
                     "cancelled" => "The previous FASTQ run was cancelled; the last completed report is retained.".to_owned(),
+                    _ => String::new(),
+                };
+            }
+        }
+    }
+
+    fn load_alignment_result(&mut self) {
+        if let Some(project) = &self.active_project {
+            let result = project.alignment_result();
+            let state = project.alignment_state();
+            match result {
+                Ok(result) => self.alignment.result = result,
+                Err(error) => self.set_notice(NoticeKind::Error, error.to_string()),
+            }
+            if let Ok(state) = state {
+                self.alignment.status = match state.as_str() {
+                    "running" => "A previous BAM/CRAM run was interrupted. The last completed report is retained; rescan and run again.".to_owned(),
+                    "failed" => "The previous BAM/CRAM run failed; the last completed report is retained.".to_owned(),
+                    "cancelled" => "The previous BAM/CRAM run was cancelled; the last completed report is retained.".to_owned(),
                     _ => String::new(),
                 };
             }
@@ -802,6 +832,113 @@ impl SeqQcApp {
         }
     }
 
+    fn alignment_content(&mut self, ui: &mut egui::Ui) {
+        let project_id = self
+            .active_project
+            .as_ref()
+            .map(|project| project.summary().project_id.clone());
+        let count = self.discovery.as_ref().map_or(0, |discovery| {
+            discovery
+                .files
+                .iter()
+                .filter(|file| matches!(file.kind, InputKind::Bam | InputKind::Cram))
+                .count()
+        });
+        ui.label("For CRAM requiring a reference, select a local indexed FASTA in System readiness before running.");
+        if self.alignment.ui(ui, project_id.as_deref(), count) {
+            let (Some(project), Some(discovery)) = (&mut self.active_project, &self.discovery)
+            else {
+                return;
+            };
+            let summary = project.summary();
+            let request = seqqc_engine::alignment::AlignmentRunRequest {
+                root: discovery.root.clone(),
+                reference_fasta: self.foundation.reference.clone(),
+                inputs: discovery
+                    .files
+                    .iter()
+                    .filter(|file| matches!(file.kind, InputKind::Bam | InputKind::Cram))
+                    .map(|file| seqqc_engine::alignment::AlignmentInput {
+                        relative_path: file.relative_path.clone(),
+                        expected_bytes: file.size_bytes,
+                    })
+                    .collect(),
+                assay: match summary.assay {
+                    Assay::Wgs => "WGS",
+                    Assay::Wes => "WES",
+                    Assay::BulkRnaSeq => "Bulk RNA-seq",
+                }
+                .to_owned(),
+                project_context: match summary.context {
+                    ProjectContext::HumanClinical => "human_clinical",
+                    ProjectContext::HumanResearch => "human_research",
+                    ProjectContext::Preclinical => "preclinical",
+                    ProjectContext::Other => "other",
+                    ProjectContext::Unspecified => "unspecified",
+                }
+                .to_owned(),
+            };
+            let project_id = summary.project_id.clone();
+            match project.set_alignment_state("running") {
+                Ok(()) => self.alignment.start(project_id, request),
+                Err(error) => self.set_notice(NoticeKind::Error, error.to_string()),
+            }
+        }
+    }
+
+    fn poll_alignment(&mut self, context: &egui::Context) {
+        let Some(completion) = self.alignment.poll(context) else {
+            return;
+        };
+        let Some(project) = self.active_project.as_mut() else {
+            return;
+        };
+        if project.summary().project_id != completion.project_id {
+            return;
+        }
+        if completion.analysis && completion.cancelled {
+            let _ = project.set_alignment_state("cancelled");
+            "BAM/CRAM run cancelled. Previous saved results remain available."
+                .clone_into(&mut self.alignment.status);
+            return;
+        }
+        match completion.outcome {
+            Ok(alignment_ui::JobOutput::Analysis(result)) => {
+                match project.save_alignment_result(&result) {
+                    Ok(()) => {
+                        self.alignment.result = Some(*result);
+                        "Complete report and audit event saved together in the encrypted project."
+                            .clone_into(&mut self.alignment.status);
+                    }
+                    Err(error) => {
+                        let _ = project.set_alignment_state("failed");
+                        self.alignment.status = format!(
+                            "Result not saved: {error}. Previous saved results remain available."
+                        );
+                    }
+                }
+            }
+            Ok(alignment_ui::JobOutput::Export(path)) => {
+                self.alignment.status =
+                    match project.record_event("alignment.report_exported", "success") {
+                        Ok(()) => format!("Export folder published: {}", path.display()),
+                        Err(error) => format!(
+                            "Export folder published: {}. Audit event could not be saved: {error}",
+                            path.display()
+                        ),
+                    };
+            }
+            Err(error) => {
+                if completion.analysis {
+                    let _ = project.set_alignment_state("failed");
+                } else {
+                    let _ = project.record_event("alignment.export_stopped", "failed");
+                }
+                self.alignment.status = format!("{error} Previous saved results remain available.");
+            }
+        }
+    }
+
     fn start_scan(&mut self, root: PathBuf) {
         self.pipelines = pipeline_ui::PipelineWorkspace::default();
         if self.fastq.analysis_running()
@@ -810,7 +947,14 @@ impl SeqQcApp {
             let _ = project.set_fastq_state("cancelled");
         }
         self.fastq = fastq_ui::FastqWorkspace::default();
+        if self.alignment.analysis_running()
+            && let Some(project) = self.active_project.as_mut()
+        {
+            let _ = project.set_alignment_state("cancelled");
+        }
+        self.alignment = alignment_ui::AlignmentWorkspace::default();
         self.load_fastq_result();
+        self.load_alignment_result();
         self.foundation.invalidate_checks();
         let (sender, receiver) = sync_channel(1);
         let scan_root = root.clone();
@@ -951,6 +1095,7 @@ impl SeqQcApp {
                         (Screen::InputDiscovery, "Input discovery"),
                         (Screen::Readiness, "System readiness"),
                         (Screen::FastqQc, "FASTQ QC"),
+                        (Screen::AlignmentQc, "BAM/CRAM QC"),
                         (Screen::PipelineProjects, "Workflow projects"),
                     ] {
                         ui.selectable_value(&mut self.screen, screen, label);
@@ -991,6 +1136,7 @@ impl SeqQcApp {
                     self.screen = Screen::InputDiscovery;
                 }
                 ui.selectable_value(&mut self.screen, Screen::FastqQc, "FASTQ QC");
+                ui.selectable_value(&mut self.screen, Screen::AlignmentQc, "BAM/CRAM QC");
                 ui.selectable_value(
                     &mut self.screen,
                     Screen::PipelineProjects,
@@ -1038,6 +1184,7 @@ impl SeqQcApp {
                     Screen::PipelineProjects => self.pipeline_content(ui),
                     Screen::Readiness => self.readiness_content(ui),
                     Screen::FastqQc => self.fastq_content(ui),
+                    Screen::AlignmentQc => self.alignment_content(ui),
                 }
             });
         });
@@ -1634,6 +1781,7 @@ impl eframe::App for SeqQcApp {
         }
         self.poll_scan(context);
         self.poll_fastq(context);
+        self.poll_alignment(context);
         self.poll_pipeline(context);
         if self.profile.is_some() {
             if context.input(|input| !input.events.is_empty()) {

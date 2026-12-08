@@ -246,7 +246,7 @@ impl Document {
             let stream = &mut self.pages[index];
             let _ = writeln!(
                 stream,
-                "{MUTED} rg BT /F1 7.5 Tf 42 26 Td (INVESTIGATIONAL | Descriptive FASTQ evidence) Tj ET BT /F3 7.5 Tf {footer_x:.2} 26 Td ({footer}) Tj ET Q"
+                "{MUTED} rg BT /F1 7.5 Tf 42 26 Td (INVESTIGATIONAL | Descriptive QC evidence) Tj ET BT /F3 7.5 Tf {footer_x:.2} 26 Td ({footer}) Tj ET Q"
             );
         }
         self.pages

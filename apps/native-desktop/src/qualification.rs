@@ -170,6 +170,28 @@ pub fn configure(mut app: SeqQcApp, context: &egui::Context) -> io::Result<SeqQc
         }
         "readiness" => Screen::Readiness,
         "pipelines" => Screen::PipelineProjects,
+        "alignment" => {
+            fs::write(
+                inputs.join("tiny.bam"),
+                include_bytes!("../../../test-data/synthetic/tiny-formats/tiny.bam"),
+            )?;
+            app.discovery = Some(seqqc_discovery::discover(&inputs)?);
+            app.alignment.result = Some(seqqc_engine::alignment::run(
+                &seqqc_engine::alignment::AlignmentRunRequest {
+                    root: inputs.clone(),
+                    inputs: vec![seqqc_engine::alignment::AlignmentInput {
+                        relative_path: PathBuf::from("tiny.bam"),
+                        expected_bytes: fs::metadata(inputs.join("tiny.bam"))?.len(),
+                    }],
+                    reference_fasta: None,
+                    assay: "WGS".to_owned(),
+                    project_context: "human_research".to_owned(),
+                },
+                || false,
+                |_, _| {},
+            )?);
+            Screen::AlignmentQc
+        }
         "fastq" => {
             let discovery = app.discovery.as_ref().expect("fixture discovered");
             let request = seqqc_engine::fastq::FastqRunRequest {

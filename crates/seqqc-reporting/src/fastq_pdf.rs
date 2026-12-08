@@ -18,6 +18,135 @@ pub(super) fn render(report: &CanonicalReport, sources: Option<&[SourceArtifact]
     encode(&doc.finish(), report, sources)
 }
 
+/// Shares the professional vector layout while retaining alignment definitions.
+pub(super) fn render_alignment(
+    report: &CanonicalReport,
+    sources: Option<&[SourceArtifact]>,
+) -> Vec<u8> {
+    let mut doc = Document::new();
+    doc.page("BAM / CRAM quality report");
+    doc.paragraph(
+        &format!(
+            "{} | {} | {}",
+            report.assay,
+            report.project_context.replace('_', " "),
+            report.generated_at
+        ),
+        9.0,
+        Font::Body,
+        NAVY,
+    );
+    let groups = report
+        .metrics
+        .iter()
+        .map(|metric| metric.scope.id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    doc.gap(10.0);
+    doc.cards(&[
+        ("INPUT FILES", groups.len().to_string()),
+        (
+            "RECORDS",
+            total(
+                report
+                    .metrics
+                    .iter()
+                    .filter(|m| m.id == "alignment.records.total")
+                    .map(|m| Some(m.value)),
+            ),
+        ),
+        (
+            "PRIMARY RECORDS",
+            total(
+                report
+                    .metrics
+                    .iter()
+                    .filter(|m| m.id == "alignment.reads.primary")
+                    .map(|m| Some(m.value)),
+            ),
+        ),
+    ]);
+    doc.section("01 / Interpretation status");
+    doc.paragraph("Descriptive per-file measurements. No biological pass/fail classification was applied. Duplicate and pairing values count supplied flags; they do not detect duplicates or confirm sample identity.",9.0,Font::Body,NAVY);
+    doc.section("02 / Methods and limitations");
+    for method in &report.methods {
+        doc.paragraph(
+            &format!("{} | {}", method.id, method.version),
+            8.5,
+            Font::Mono,
+            NAVY,
+        );
+    }
+    for limitation in &report.limitations {
+        doc.paragraph(limitation, 8.5, Font::Body, NAVY);
+        doc.gap(5.0);
+    }
+    for scope in groups {
+        alignment_file(&mut doc, report, sources, scope);
+    }
+    provenance(&mut doc, report, sources);
+    encode(&doc.finish(), report, sources)
+}
+
+fn alignment_file(
+    doc: &mut Document,
+    report: &CanonicalReport,
+    sources: Option<&[SourceArtifact]>,
+    scope: &str,
+) {
+    doc.page("Alignment file measurements");
+    let metrics = report
+        .metrics
+        .iter()
+        .filter(|metric| metric.scope.id == scope)
+        .collect::<Vec<_>>();
+    let source =
+        sources.and_then(|sources| sources.iter().find(|source| source.artifact_id == scope));
+    let filename = source.map_or(scope, |source| source.relative_path.as_str());
+    doc.paragraph(filename, 11.0, Font::Bold, TEAL);
+    let data = metrics
+        .iter()
+        .map(|metric| {
+            vec![
+                metric
+                    .label
+                    .strip_prefix(&format!("{filename} · "))
+                    .unwrap_or(&metric.label)
+                    .to_owned(),
+                number(
+                    Some(metric.value),
+                    if metric.value_type == "integer" { 0 } else { 6 },
+                ),
+                metric.unit.clone(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    doc.table(
+        &["METRIC", "VALUE", "UNIT"],
+        &[335.0, 105.0, 71.0],
+        &data,
+        &[1],
+        "Alignment measurements (continued)",
+    );
+    doc.section("Denominators and definitions");
+    for metric in metrics {
+        doc.paragraph(
+            &format!("{}: {}", metric.id, metric.explanation),
+            7.5,
+            Font::Body,
+            MUTED,
+        );
+        doc.gap(4.0);
+    }
+    if let Some(source) = source {
+        doc.paragraph(
+            &format!("Raw input: {} bytes | {}", source.bytes, source.sha256),
+            7.5,
+            Font::Mono,
+            MUTED,
+        );
+    }
+}
+
 fn overview(doc: &mut Document, report: &CanonicalReport, rows: &[FastqOverviewRow]) {
     doc.page("FASTQ quality report");
     doc.paragraph(

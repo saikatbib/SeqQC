@@ -270,6 +270,40 @@ impl ProjectWorkspace {
         )?;
         Ok(())
     }
+    /// Last durable alignment task state; a running state on reopen is interrupted work.
+    pub fn alignment_state(&self) -> Result<String, ProjectError> {
+        let state = self
+            .store
+            .metadata("alignment_job_state")?
+            .unwrap_or_else(|| "idle".to_owned());
+        if matches!(
+            state.as_str(),
+            "idle" | "running" | "completed" | "cancelled" | "failed"
+        ) {
+            Ok(state)
+        } else {
+            Err(ProjectError::InvalidMetadata(
+                "alignment_job_state".to_owned(),
+            ))
+        }
+    }
+
+    /// Records an operational transition; completion requires a verified result.
+    pub fn set_alignment_state(&mut self, state: &str) -> Result<(), ProjectError> {
+        if !matches!(state, "running" | "cancelled" | "failed") {
+            return Err(ProjectError::InvalidRequest(
+                "alignment completion requires a verified report.".to_owned(),
+            ));
+        }
+        self.store.commit_metadata_with_audit(
+            &[("alignment_job_state", state)],
+            &self.summary.owner_local_principal_id,
+            &format!("alignment.task_{state}"),
+            "success",
+            "",
+        )?;
+        Ok(())
+    }
     /// Loads the last complete result from the encrypted project database.
     pub fn fastq_result(&self) -> Result<Option<seqqc_reporting::FastqRunResult>, ProjectError> {
         self.store
@@ -320,6 +354,64 @@ impl ProjectWorkspace {
             ],
             &self.summary.owner_local_principal_id,
             "fastq.result_committed",
+            "success",
+            &result.report.source_run_id,
+        )?;
+        Ok(())
+    }
+
+    /// Loads the last complete result from the encrypted project database.
+    pub fn alignment_result(
+        &self,
+    ) -> Result<Option<seqqc_reporting::AlignmentRunResult>, ProjectError> {
+        self.store
+            .metadata("alignment_result_v1")?
+            .filter(|value| !value.is_empty())
+            .map(|json| {
+                let result: seqqc_reporting::AlignmentRunResult = serde_json::from_str(&json)?;
+                result.verify()?;
+                Ok(result)
+            })
+            .transpose()
+    }
+
+    /// Saves a complete, verified alignment run and its audit record atomically.
+    pub fn save_alignment_result(
+        &mut self,
+        result: &seqqc_reporting::AlignmentRunResult,
+    ) -> Result<(), ProjectError> {
+        result.verify()?;
+        let root = self.summary.input_root.as_ref().ok_or_else(|| {
+            ProjectError::InvalidRequest(
+                "Select an input folder before committing alignment results.".to_owned(),
+            )
+        })?;
+        if fs::canonicalize(root)? != Path::new(&result.report.input_root)
+            || result.report.project_context != self.summary.context.stored_value()
+            || result.report.assay
+                != match self.summary.assay {
+                    Assay::Wgs => "WGS",
+                    Assay::Wes => "WES",
+                    Assay::BulkRnaSeq => "Bulk RNA-seq",
+                }
+        {
+            return Err(ProjectError::InvalidRequest(
+                "Project settings changed during analysis; review and rerun.".to_owned(),
+            ));
+        }
+        let json = serde_json::to_string(result)?;
+        if json.len() > 16 * 1024 * 1024 {
+            return Err(ProjectError::InvalidRequest(
+                "alignment result exceeds the 16 MiB engineering storage limit.".to_owned(),
+            ));
+        }
+        self.store.commit_metadata_with_audit(
+            &[
+                ("alignment_result_v1", json.as_str()),
+                ("alignment_job_state", "completed"),
+            ],
+            &self.summary.owner_local_principal_id,
+            "alignment.result_committed",
             "success",
             &result.report.source_run_id,
         )?;
@@ -1678,6 +1770,54 @@ mod tests {
         manager
             .create_profile("Test scientist")
             .expect("create encrypted profile")
+    }
+
+    #[test]
+    fn alignment_results_reopen_from_encrypted_storage_and_reject_tampering() {
+        let directory = TestDirectory::create();
+        let manager = ProjectManager::new(TestProtector, directory.0.join("profile/profile.db"));
+        let mut profile = create_profile(&manager);
+        let input = directory.0.join("alignment-inputs");
+        fs::create_dir(&input).unwrap();
+        let bytes = include_bytes!("../../../test-data/synthetic/tiny-formats/tiny.bam");
+        fs::write(input.join("synthetic.bam"), bytes).unwrap();
+        let mut project = manager
+            .create_project(
+                &mut profile,
+                &CreateProjectRequest {
+                    parent_directory: directory.0.clone(),
+                    display_name: "Alignment cohort".to_owned(),
+                    assay: Assay::Wgs,
+                    context: ProjectContext::HumanResearch,
+                    input_root: Some(input.clone()),
+                },
+            )
+            .unwrap();
+        let result = seqqc_engine::alignment::run(
+            &seqqc_engine::alignment::AlignmentRunRequest {
+                root: input,
+                inputs: vec![seqqc_engine::alignment::AlignmentInput {
+                    relative_path: PathBuf::from("synthetic.bam"),
+                    expected_bytes: bytes.len() as u64,
+                }],
+                reference_fasta: None,
+                assay: "WGS".to_owned(),
+                project_context: "human_research".to_owned(),
+            },
+            || false,
+            |_, _| {},
+        )
+        .unwrap();
+        project.set_alignment_state("running").unwrap();
+        project.save_alignment_result(&result).unwrap();
+        assert_eq!(project.alignment_state().unwrap(), "completed");
+        let mut tampered = result.clone();
+        tampered.sources[0].bytes += 1;
+        assert!(project.save_alignment_result(&tampered).is_err());
+        let path = project.summary().directory.clone();
+        drop(project);
+        let reopened = manager.open_project(&mut profile, path).unwrap();
+        assert_eq!(reopened.alignment_result().unwrap(), Some(result));
     }
 
     #[test]

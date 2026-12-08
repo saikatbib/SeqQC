@@ -210,6 +210,93 @@ pub fn export_fastq_run_with_cancel<F: FnMut() -> bool>(
     written
 }
 
+/// Encrypted-project snapshot and portable source manifest for a BAM/CRAM run.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct AlignmentRunResult {
+    pub report: CanonicalReport,
+    pub sources: Vec<SourceArtifact>,
+}
+
+impl AlignmentRunResult {
+    /// Checks both report and source-manifest content digests.
+    ///
+    /// # Errors
+    /// Returns an error for unsupported schemas or modified snapshot content.
+    pub fn verify(&self) -> io::Result<()> {
+        let manifest = serde_json::to_vec(&self.sources).map_err(invalid_data)?;
+        if self.report.schema_version != "1.0.0"
+            || content_digest(&self.report).map_err(invalid_data)? != self.report.content_digest
+            || sha256_digest(manifest) != self.report.source_manifest_digest
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "[SEQ-REPORT-001] BAM/CRAM result integrity check failed.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Publishes five reconciled exports plus their source manifest in a new folder.
+/// The folder becomes visible as complete only after all files are written.
+///
+/// # Errors
+/// Returns an error if integrity checks or writing/renaming the staging folder fail.
+pub fn export_alignment_run(
+    result: &AlignmentRunResult,
+    parent: impl AsRef<Path>,
+) -> io::Result<PathBuf> {
+    export_alignment_run_with_cancel(result, parent, || false)
+}
+
+/// Cancellable export; cancellation prevents publishing the completed folder.
+///
+/// # Errors
+/// Returns the same errors as [`export_alignment_run`], or `Interrupted` on cancellation.
+pub fn export_alignment_run_with_cancel<F: FnMut() -> bool>(
+    result: &AlignmentRunResult,
+    parent: impl AsRef<Path>,
+    mut cancelled: F,
+) -> io::Result<PathBuf> {
+    result.verify()?;
+    if cancelled() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Export cancelled.",
+        ));
+    }
+    let parent = parent.as_ref();
+    if !parent.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose an existing export folder.",
+        ));
+    }
+    let id = uuid::Uuid::new_v4();
+    let staging = parent.join(format!(".SeqQC-Alignment-{id}.tmp"));
+    let destination = parent.join(format!("SeqQC-Alignment-{id}"));
+    fs::create_dir(&staging)?;
+    let written = (|| {
+        write_exports(&result.report, &staging, Some(&result.sources))?;
+        fs::write(
+            staging.join("source-artifacts.json"),
+            serde_json::to_vec_pretty(&result.sources).map_err(invalid_data)?,
+        )?;
+        if cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Export cancelled before publication.",
+            ));
+        }
+        fs::rename(&staging, &destination)?;
+        Ok(destination)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_dir_all(staging);
+    }
+    written
+}
+
 /// Writes JSON, CSV, TSV, standalone HTML, and PDF from one report model.
 ///
 /// # Errors
@@ -352,6 +439,13 @@ fn quote_delimited(value: &str, delimiter: char) -> String {
 }
 
 fn simple_pdf(report: &CanonicalReport, sources: Option<&[SourceArtifact]>) -> Vec<u8> {
+    if report
+        .methods
+        .iter()
+        .any(|method| method.id == "seqqc.alignment-flags")
+    {
+        return fastq_pdf::render_alignment(report, sources);
+    }
     if !report.metrics.is_empty()
         && report
             .metrics

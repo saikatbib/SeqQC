@@ -38,3 +38,20 @@ opaque alignment-file fixtures. `tools/check-pipeline-starters.py` checks the
 Python helper and, with `--run-engines`, executes both projects, checks outputs,
 resumes/reruns and verifies hash-option cache invalidation. The CI workflow pins
 Nextflow 25.10.4, Java 21 and Snakemake 9.27.2 on Ubuntu with Python 3.12.
+
+## Qualification result
+
+Commit `2b90ad5` passed all eight jobs in
+[CI run 47286066680](https://github.com/saikatbib/SeqQC/actions/runs/47286066680):
+repository policy, native workspace tests on Windows/macOS/Linux, native
+framebuffer qualification on all three platforms, and execution of both
+generated starters on Linux. Engine checks covered nine synthetic nested inputs,
+dry run, resume/rerun, matching inventories, changed checksum settings, rejected
+path escapes and changed sizes. Windows visual review covered the new screen in
+three themes at 100% and 200% text size.
+
+Snakemake exports reject input roots or relative paths containing braces because
+the engine interprets them as wildcard syntax. The error recommends paths
+without braces or a Nextflow-only export. Neither export confirms pairing.
+These engineering checks do not replace the outstanding human accessibility,
+independent scientific-provider, or physical-deployment reviews.

@@ -11,6 +11,7 @@ use std::path::Path;
 use flate2::read::MultiGzDecoder;
 use noodles::{bam, cram, fasta, fastq};
 
+pub mod alignment_qc;
 pub mod fastq_qc;
 
 /// The parser implementation pinned for the current evidence set.

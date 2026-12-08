@@ -54,6 +54,10 @@ macOS and platform-signed packages are not included in this first prerelease.
   include a professional dashboard, Q20/Q30 comparisons, read-length range
   plots, per-file A/C/G/T composition donuts, measurement tables,
   method reference, provenance appendix, and embedded canonical JSON records.
+- Per-file BAM/CRAM record and flag metrics with explicit primary-record
+  denominators, encrypted saved reports, cancellable runs and standalone exports.
+  Duplicate flags are counted as supplied; no duplicate detection or coverage
+  interpretation is performed. See [alignment methods](docs/implementation/m2-alignment-method.md).
 - No application telemetry, updater, remote assets, HTTP client, local browser
   server, or runtime download path in the native shell.
 - Recursive FASTQ/FQ/GZ, BAM, and CRAM discovery in nested folders and network
