@@ -113,13 +113,18 @@ fn profile_pages(doc: &mut Document, report: &CanonicalReport) {
             .map(|p| p.value)
             .fold(0.0_f64, f64::max)
             .max(1.0);
-        doc.line((62.0, bottom), (542.0, bottom), MUTED, 0.5);
-        doc.line((62.0, bottom), (62.0, top), MUTED, 0.5);
-        doc.text(42.0, top, 7.0, Font::Body, MUTED, &format!("{ymax:.3}"));
+        doc.line((80.0, bottom), (542.0, bottom), MUTED, 0.5);
+        doc.line((80.0, bottom), (80.0, top), MUTED, 0.5);
+        let axis_label = if ymax >= 10_000.0 {
+            format!("{ymax:.1e}")
+        } else {
+            format!("{ymax:.3}")
+        };
+        doc.text(42.0, top, 7.0, Font::Body, MUTED, &axis_label);
         doc.text(42.0, bottom, 7.0, Font::Body, MUTED, "0");
         let mut previous: Option<(f64, f64)> = None;
         for point in &profile.points {
-            let x = 62.0 + (point.x as f64 - min) / (max - min) * 480.0;
+            let x = 80.0 + (point.x as f64 - min) / (max - min) * 462.0;
             let y = bottom + point.value / ymax * 145.0;
             if profile.y_unit == "count" {
                 doc.line((x, bottom), (x, y), TEAL, 1.0);
@@ -138,7 +143,7 @@ fn profile_pages(doc: &mut Document, report: &CanonicalReport) {
             }
         }
         doc.y = bottom - 13.0;
-        doc.text(62.0, doc.y, 7.0, Font::Body, MUTED, &format!("{min:.0}"));
+        doc.text(80.0, doc.y, 7.0, Font::Body, MUTED, &format!("{min:.0}"));
         doc.text(505.0, doc.y, 7.0, Font::Body, MUTED, &format!("{max:.0}"));
         doc.gap(16.0);
         doc.paragraph(

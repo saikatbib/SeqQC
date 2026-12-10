@@ -259,8 +259,28 @@ mod tests {
         details.tracking_saturated = true;
         let estimate = details.unique_estimate();
         assert!((estimate / 20_000.0 - 1.0).abs() < 0.04, "{estimate}");
+        details.tracking_saturated = false;
+        for mut number in 20_000..120_000 {
+            let mut sequence = [b'A'; 12];
+            for base in &mut sequence {
+                *base = b"ACGT"[number & 3];
+                number >>= 2;
+            }
+            details.observe(&sequence, &[b'I'; 12]).unwrap();
+        }
+        assert!(details.tracking_saturated);
+        assert_eq!(details.tracked.len(), TRACKED_SEQUENCES);
+        let estimate = details.unique_estimate();
+        assert!((estimate / 120_000.0 - 1.0).abs() < 0.04, "{estimate}");
         let registers = details.registers.clone();
         details.observe(&[b'A'; 12], &[b'I'; 12]).unwrap();
         assert_eq!(registers, details.registers);
+        // Duplicates lift the read-count cap above cardinality, so this also
+        // checks raw-estimator error rather than letting a cap hide overestimation.
+        for _ in 0..120_000 {
+            details.observe(&[b'A'; 12], &[b'I'; 12]).unwrap();
+        }
+        let estimate = details.unique_estimate();
+        assert!((estimate / 120_000.0 - 1.0).abs() < 0.04, "{estimate}");
     }
 }

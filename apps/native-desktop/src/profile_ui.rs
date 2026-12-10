@@ -69,9 +69,9 @@ fn plot(ui: &mut egui::Ui, profile: &seqqc_reporting::ReportProfile) {
         vec2(ui.available_width().min(950.0), 220.0),
         egui::Sense::hover(),
     );
-    let plot = rect.shrink2(vec2(36.0, 22.0));
+    let plot = rect.shrink2(vec2(56.0, 22.0));
     let painter = ui.painter_at(rect);
-    let color = ui.visuals().selection.bg_fill;
+    let color = series_color(ui.visuals().dark_mode);
     let axis = ui.visuals().text_color();
     painter.line_segment(
         [plot.left_bottom(), plot.right_bottom()],
@@ -115,11 +115,7 @@ fn plot(ui: &mut egui::Ui, profile: &seqqc_reporting::ReportProfile) {
         }
     }
     for (position, anchor, text) in [
-        (
-            plot.left_top(),
-            egui::Align2::RIGHT_TOP,
-            format!("{ymax:.3}"),
-        ),
+        (plot.left_top(), egui::Align2::RIGHT_TOP, axis_label(ymax)),
         (
             plot.left_bottom(),
             egui::Align2::RIGHT_BOTTOM,
@@ -143,5 +139,20 @@ fn plot(ui: &mut egui::Ui, profile: &seqqc_reporting::ReportProfile) {
             egui::FontId::proportional(11.0),
             axis,
         );
+    }
+}
+
+pub(super) fn series_color(dark: bool) -> egui::Color32 {
+    if dark {
+        egui::Color32::from_rgb(72, 216, 209)
+    } else {
+        egui::Color32::from_rgb(0, 104, 110)
+    }
+}
+fn axis_label(value: f64) -> String {
+    if value >= 10_000.0 {
+        format!("{value:.1e}")
+    } else {
+        format!("{value:.3}")
     }
 }

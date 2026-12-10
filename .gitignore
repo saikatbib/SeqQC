@@ -43,9 +43,10 @@ Thumbs.db
 *.crai
 *.sam
 
-# Reviewed, deterministic, non-human Milestone 0 fixtures are the only
-# sequencing files allowed in source control.
+# Reviewed, deterministic, non-human fixtures are the only sequencing files
+# allowed in source control; each added fixture needs documented provenance.
 !test-data/synthetic/tiny-formats/tiny.fastq
 !test-data/synthetic/tiny-formats/tiny.fastq.gz
 !test-data/synthetic/tiny-formats/tiny.bam
 !test-data/synthetic/tiny-formats/tiny.cram
+!test-data/synthetic/universal-qc/inputs.sam

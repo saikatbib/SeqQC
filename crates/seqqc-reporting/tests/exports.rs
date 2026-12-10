@@ -39,6 +39,39 @@ fn every_export_is_derived_from_the_same_metric_values() {
 }
 
 #[test]
+fn profile_counts_use_compact_axes_without_changing_exported_values() {
+    let output = temporary_directory();
+    let mut report = synthetic_report();
+    report.methods[0].id = "seqqc.alignment-flags".to_owned();
+    report.profiles.push(seqqc_reporting::ReportProfile {
+        id: "coverage.depth.distribution".to_owned(),
+        label: "Synthetic large-count axis".to_owned(),
+        scope: report.metrics[0].scope.clone(),
+        method: report.methods[0].clone(),
+        x_unit: "depth".to_owned(),
+        y_unit: "count".to_owned(),
+        definition: "Synthetic rendering stress fixture only".to_owned(),
+        points: vec![seqqc_reporting::ProfilePoint {
+            x: 0,
+            value: 1_000_000_000.0,
+            observations: 1_000_000_000,
+        }],
+    });
+    report.content_digest = content_digest(&report).unwrap();
+    let paths = export_all(&report, &output).unwrap();
+    let pdf = fs::read(paths.pdf).unwrap();
+    assert!(String::from_utf8_lossy(&pdf).contains("1.0e9"));
+    let saved: CanonicalReport = serde_json::from_slice(&fs::read(paths.json).unwrap()).unwrap();
+    assert_eq!(saved.profiles, report.profiles);
+    assert!(
+        fs::read_to_string(output.join("profiles.csv"))
+            .unwrap()
+            .contains("1000000000")
+    );
+    fs::remove_dir_all(output).unwrap();
+}
+
+#[test]
 fn pdf_paginates_every_metric_and_limitation_without_losing_unicode_identity() {
     let output = temporary_directory();
     let mut report = synthetic_report();

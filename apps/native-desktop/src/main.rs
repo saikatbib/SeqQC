@@ -1089,18 +1089,28 @@ impl SeqQcApp {
     fn navigation(&mut self, ui: &mut egui::Ui) {
         if ui.available_width() < 900.0 {
             egui::Panel::top("compact_navigation").show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (screen, label) in [
-                        (Screen::Overview, "Overview"),
-                        (Screen::Projects, "Projects"),
-                        (Screen::InputDiscovery, "Input discovery"),
-                        (Screen::Readiness, "System readiness"),
-                        (Screen::FastqQc, "FASTQ QC"),
-                        (Screen::AlignmentQc, "BAM/CRAM QC"),
-                        (Screen::PipelineProjects, "Workflow projects"),
-                    ] {
-                        ui.selectable_value(&mut self.screen, screen, label);
-                    }
+                let items = [
+                    (Screen::Overview, "Overview"),
+                    (Screen::Projects, "Projects"),
+                    (Screen::InputDiscovery, "Input discovery"),
+                    (Screen::Readiness, "System readiness"),
+                    (Screen::FastqQc, "FASTQ QC"),
+                    (Screen::AlignmentQc, "BAM/CRAM QC"),
+                    (Screen::PipelineProjects, "Workflow projects"),
+                ];
+                ui.horizontal(|ui| {
+                    ui.label("Workspace");
+                    let label = items
+                        .iter()
+                        .find(|(screen, _)| *screen == self.screen)
+                        .map_or("Workspace", |(_, label)| *label);
+                    egui::ComboBox::from_id_salt("compact_navigation_picker")
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            for (screen, label) in items {
+                                ui.selectable_value(&mut self.screen, screen, label);
+                            }
+                        });
                 });
             });
             return;
@@ -2227,6 +2237,7 @@ mod tests {
             }
             for color in [
                 super::accent_color(visuals.dark_mode),
+                super::profile_ui::series_color(visuals.dark_mode),
                 super::notice_color(super::NoticeKind::Success, visuals.dark_mode),
                 visuals.warn_fg_color,
                 visuals.error_fg_color,
