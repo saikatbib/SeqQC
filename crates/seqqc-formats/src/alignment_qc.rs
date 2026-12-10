@@ -8,11 +8,12 @@ use std::{
 };
 
 /// Exact counting definition version, separate from the pinned parser version.
-pub const METHOD_VERSION: &str = "0.2.0";
+pub const METHOD_VERSION: &str = "0.2.1";
 
 /// Record counts. A primary record has neither secondary nor supplementary flag.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AlignmentQc {
+    pub details: crate::alignment_details::AlignmentDetails,
     pub records: u64,
     pub primary: u64,
     pub secondary: u64,
@@ -67,9 +68,12 @@ pub fn analyze<F: Fn() -> bool>(
             let mut reader = bam::io::Reader::new(&mut source);
             let header = reader.read_header()?;
             result.reference_sequences = header.reference_sequences().len();
+            result.details = crate::alignment_details::AlignmentDetails::new(&header)?;
             for record in reader.records() {
                 check(&cancelled)?;
-                observe(&mut result, record?.flags())?;
+                let record = record?;
+                observe(&mut result, record.flags())?;
+                result.details.observe(&record, &header, &cancelled)?;
             }
         } else {
             let repository = reference
@@ -86,15 +90,19 @@ pub fn analyze<F: Fn() -> bool>(
                 .build_from_reader(&mut source);
             let header = reader.read_header()?;
             result.reference_sequences = header.reference_sequences().len();
+            result.details = crate::alignment_details::AlignmentDetails::new(&header)?;
             for record in reader.records(&header) {
                 check(&cancelled)?;
-                observe(&mut result, record?.flags())?;
+                let record = record?;
+                observe(&mut result, record.flags())?;
+                result.details.observe(&record, &header, &cancelled)?;
             }
         }
         Ok(result)
     })();
     check(&cancelled)?;
     let mut result = parsed?;
+    result.details.finish()?;
     let drained = io::copy(&mut source, &mut io::sink());
     check(&cancelled)?;
     drained?;

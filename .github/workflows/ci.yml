@@ -69,6 +69,27 @@ jobs:
           path: target/workflow-fixture
           retention-days: 7
 
+  universal-qc:
+    name: Universal QC independent oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y samtools
+      - run: samtools --version
+      - run: cargo run --locked --package seqqc-formats --example universal_fixture -- target/universal-fixture
+      - run: cargo run --locked --package seqqc-engine --example universal_report -- target/universal-fixture
+      - run: python tools/check-universal-qc.py target/universal-fixture --samtools
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: universal-qc-qualification
+          path: target/universal-fixture
+          retention-days: 7
+
   native-test:
     strategy:
       fail-fast: false

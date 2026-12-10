@@ -278,6 +278,7 @@ fn discovery_report(
             &discovery_method,
             &generated_at,
         ),
+        profiles: Vec::new(),
         findings: vec![finding],
         methods: vec![discovery_method],
         limitations: vec![

@@ -130,7 +130,7 @@ impl AlignmentWorkspace {
     ) -> bool {
         ui.heading("BAM/CRAM descriptive QC");
         ui.label("Full-stream BAM/CRAM record and flag metrics, independently per file. Primary records exclude secondary and supplementary alignments.");
-        ui.label("Counts supplied flags only. No alignment, duplicate detection, coverage, insert-size or biological pass/fail classification is performed.");
+        ui.label("Includes MAPQ, clipping, insert-size and coverage profiles. Coverage requires coordinate order and declared header territory. Duplicate flags are supplied evidence; no aligner or biological pass/fail classification is run.");
         let mut requested = false;
         ui.horizontal_wrapped(|ui| {
             let ready = self.job.is_none()
@@ -218,6 +218,7 @@ impl AlignmentWorkspace {
                 }
             });
         let source = &result.sources[self.selected_file];
+        crate::profile_ui::show(ui, &result.report, &source.artifact_id);
         egui::ScrollArea::horizontal()
             .id_salt("alignment_metrics_horizontal")
             .show(ui, |ui| {

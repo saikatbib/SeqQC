@@ -30,8 +30,28 @@ fn request() -> AlignmentRunRequest {
 fn canonical_alignment_exports_reconcile_and_reject_tampering() {
     let result = run(&request(), || false, |_, _| {}).unwrap();
     result.verify().unwrap();
+    let mut changed_profile = result.clone();
+    changed_profile.report.profiles[0].points[0].value += 1.0;
+    assert!(changed_profile.verify().is_err());
     assert_eq!(result.sources.len(), 2);
-    assert_eq!(result.report.metrics.len(), 26);
+    assert_eq!(
+        result
+            .report
+            .metrics
+            .iter()
+            .filter(|m| m.id == "alignment.records.total")
+            .count(),
+        2
+    );
+    assert_eq!(
+        result
+            .report
+            .profiles
+            .iter()
+            .filter(|p| p.id == "coverage.depth.distribution")
+            .count(),
+        2
+    );
     for source in &result.sources {
         let metrics: Vec<_> = result
             .report

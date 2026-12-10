@@ -11,6 +11,7 @@ testable contracts, implementation slices, and retained architecture evidence.
 - [Metric assignment summary](metric-assignment-summary.md)
 - [Milestone 2 FASTQ methods and reporting](m2-fastq-method.md)
 - [Milestone 2 BAM/CRAM flag methods and reporting](m2-alignment-method.md)
+- [Milestone 2 universal distributions, coverage, adapters and complexity](m2-universal-qc.md)
 - [Nextflow and Snakemake starter projects and qualification](workflow-starters.md)
 - [Windows native foundation evidence](evidence/m0-native-foundation-windows.md)
 - [Windows format/discovery evidence](evidence/m0-formats-discovery-windows.md)

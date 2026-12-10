@@ -1,6 +1,7 @@
 //! Trusted workflow policy for `SeqQC` Studio.
 
 pub mod alignment;
+mod detail_report;
 pub mod fastq;
 
 /// Operating systems supported by the desktop application.

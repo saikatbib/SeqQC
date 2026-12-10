@@ -10,11 +10,12 @@ use sha2::{Digest, Sha256};
 /// Explicit engineering limit per header, sequence, separator, or quality line.
 pub const MAX_LINE_BYTES: usize = 1_048_576;
 /// Version of the exact counting and denominator definitions.
-pub const METHOD_VERSION: &str = "0.2.0";
+pub const METHOD_VERSION: &str = "0.2.1";
 
 /// Integer evidence retained without precision loss or sample-name inference.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct FastqQc {
+    pub details: crate::fastq_details::FastqDetails,
     pub reads: u64,
     pub bases: u64,
     pub empty_reads: u64,
@@ -187,6 +188,7 @@ fn accumulate<R: BufRead, F: FnMut() -> bool>(
             return Err(record_error(record, "sequence and quality lengths differ"));
         }
         observe(&mut result, &sequence, &qualities, record)?;
+        result.details.observe(&sequence, &qualities)?;
     }
     Ok(result)
 }

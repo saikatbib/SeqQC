@@ -1,5 +1,6 @@
 # Milestone 2: BAM/CRAM descriptive flag metrics
 
+Current method 0.2.1 adds [universal profiles, adapters, complexity and coverage](m2-universal-qc.md). The original implementation evidence below documents method 0.2.0.
 Open a project, discover its input folder, and select **BAM/CRAM QC**. The run
 reads all discovered BAM and CRAM files (up to 256 per run). For CRAM requiring
 reference bases, select an existing local indexed FASTA in **System readiness**.

@@ -22,6 +22,7 @@ mod alignment_ui;
 mod fastq_ui;
 mod foundation;
 mod pipeline_ui;
+mod profile_ui;
 #[cfg(feature = "qualification")]
 mod qualification;
 use foundation::{Foundation, Simulation};

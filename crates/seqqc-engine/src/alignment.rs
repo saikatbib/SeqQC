@@ -116,6 +116,7 @@ where
             sha256: summary.source_sha256.clone(),
         };
         append_metrics(&mut report, &artifact, &summary, &method)?;
+        crate::detail_report::alignment(&mut report, &artifact, &summary)?;
         sources.push(artifact);
     }
     if cancelled() {
@@ -336,11 +337,11 @@ fn new_report(
         source_manifest_digest: String::new(), audience: "guided".to_owned(),
         project_context: request.project_context.clone(), title: "BAM/CRAM descriptive QC".to_owned(),
         assay: request.assay.clone(), input_root: input_root.to_owned(),
-        findings: Vec::new(), metrics: Vec::new(), methods: vec![method.clone(), VersionedId { id:"noodles".to_owned(),version:seqqc_formats::NOODLES_VERSION.to_owned() }],
+        findings: Vec::new(), metrics: Vec::new(), profiles: Vec::new(), methods: vec![method.clone(), VersionedId { id:"noodles".to_owned(),version:seqqc_formats::NOODLES_VERSION.to_owned() }],
         limitations: vec![
             "Counts are alignment records, not unique templates or confirmed samples. Primary excludes secondary and supplementary flags.".to_owned(),
             "Mapped/unmapped, duplicate-flag and vendor-QC-failure fractions use all primary records. Pairing fractions use primary records flagged as multi-segment.".to_owned(),
-            "Duplicate flags are counted as supplied; no duplicate detection, optical-duplicate inference, coverage, clipping, insert-size or assay interpretation is performed.".to_owned(),
+            "Duplicate flags are counted as supplied. MAPQ 255 is unavailable, not high quality. Insert sizes use eligible first-segment TLEN. Coverage filters and header territory are declared with each measurement. No duplicate detection, optical-duplicate inference or assay acceptance interpretation is performed.".to_owned(),
             "Secondary and supplementary fractions use all records and may overlap. Proper-pair counts additionally require both segment and mate to be flagged mapped.".to_owned(),
             "Full-stream parser acceptance is not a complete SAM conformance or reference-identity audit. A CRAM reference, if needed, must be local and indexed; its identity is not independently verified.".to_owned(),
             "Zero denominators produce unavailable values, never fabricated zeroes. All results remain investigational without biological pass/fail thresholds.".to_owned(),

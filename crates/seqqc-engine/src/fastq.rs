@@ -114,6 +114,7 @@ where
             sha256: summary.source_sha256.clone(),
         };
         append_metrics(&mut report, &artifact, &summary, &method)?;
+        crate::detail_report::fastq(&mut report, &artifact, &summary)?;
         sources.push(artifact);
     }
     if cancelled() {
@@ -333,12 +334,12 @@ fn new_report(request: &FastqRunRequest, root: &std::path::Path) -> io::Result<C
         source_manifest_digest: String::new(), audience: "guided".to_owned(),
         project_context: request.project_context.clone(), title: "FASTQ descriptive QC".to_owned(),
         assay: request.assay.clone(), input_root: input_root.to_owned(),
-        findings: Vec::new(), metrics: Vec::new(), methods: vec![method.clone()],
+        findings: Vec::new(), metrics: Vec::new(), profiles: Vec::new(), methods: vec![method.clone()],
         limitations: vec![
             "Full-stream, four-line FASTQ only; Phred+33 was declared by the operator, not inferred from ASCII ranges.".to_owned(),
             "Per-file evidence only: proposed sample names, mate identity, lane merging and pair concordance are not confirmed.".to_owned(),
             "Descriptive values are investigational. Assay-specific biological interpretation and acceptance thresholds are not evaluated.".to_owned(),
-            "Adapter detection, sequence complexity, per-cycle distributions, alignment QC and cohort interpretation are not evaluated in this slice.".to_owned(),
+            "Adapter motifs use a named exact 12-mer panel, not chemistry inference or trimming. Sequence redundancy is orientation-sensitive and cannot identify PCR duplicates. Per-cycle positions after 4096 are pooled; alignment QC and cohort interpretation remain separate.".to_owned(),
             "Zero-denominator values are omitted, not reported as zero. Input lines are limited to 1 MiB; metadata-change checks are not filesystem snapshots.".to_owned(),
         ], generated_at: generated.clone(), content_digest: String::new(),
     };

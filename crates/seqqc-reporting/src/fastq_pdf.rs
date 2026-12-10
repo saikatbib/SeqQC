@@ -13,6 +13,7 @@ pub(super) fn render(report: &CanonicalReport, sources: Option<&[SourceArtifact]
     overview(&mut doc, report, &rows);
     charts::pages(&mut doc, report, &rows);
     files(&mut doc, report, &rows, sources);
+    profile_pages(&mut doc, report);
     methods(&mut doc, report, &rows);
     provenance(&mut doc, report, sources);
     encode(&doc.finish(), report, sources)
@@ -83,8 +84,86 @@ pub(super) fn render_alignment(
     for scope in groups {
         alignment_file(&mut doc, report, sources, scope);
     }
+    profile_pages(&mut doc, report);
     provenance(&mut doc, report, sources);
     encode(&doc.finish(), report, sources)
+}
+
+fn profile_pages(doc: &mut Document, report: &CanonicalReport) {
+    for (index, profile) in report.profiles.iter().enumerate() {
+        if index % 2 == 0 {
+            doc.page("QC distributions & profiles");
+        }
+        doc.ensure(300.0);
+        doc.paragraph(&profile.label, 10.0, Font::Bold, TEAL);
+        if doc.ensure(230.0) {
+            doc.paragraph(&profile.id, 9.0, Font::Bold, TEAL);
+        }
+        let top = doc.y - 10.0;
+        let bottom = top - 145.0;
+        let min = 0.0;
+        let max = profile
+            .points
+            .last()
+            .map_or(1.0, |p| p.x as f64)
+            .max(min + 1.0);
+        let ymax = profile
+            .points
+            .iter()
+            .map(|p| p.value)
+            .fold(0.0_f64, f64::max)
+            .max(1.0);
+        doc.line((62.0, bottom), (542.0, bottom), MUTED, 0.5);
+        doc.line((62.0, bottom), (62.0, top), MUTED, 0.5);
+        doc.text(42.0, top, 7.0, Font::Body, MUTED, &format!("{ymax:.3}"));
+        doc.text(42.0, bottom, 7.0, Font::Body, MUTED, "0");
+        let mut previous: Option<(f64, f64)> = None;
+        for point in &profile.points {
+            let x = 62.0 + (point.x as f64 - min) / (max - min) * 480.0;
+            let y = bottom + point.value / ymax * 145.0;
+            if profile.y_unit == "count" {
+                doc.line((x, bottom), (x, y), TEAL, 1.0);
+            } else {
+                if let Some(last) = previous {
+                    if profile.id.ends_with(".cumulative") {
+                        doc.line(last, (x, last.1), TEAL, 1.0);
+                        doc.line((x, last.1), (x, y), TEAL, 1.0);
+                    } else {
+                        doc.line(last, (x, y), TEAL, 1.0);
+                    }
+                } else {
+                    doc.rect(x - 1.5, y - 1.5, 3.0, 3.0, TEAL);
+                }
+                previous = Some((x, y));
+            }
+        }
+        doc.y = bottom - 13.0;
+        doc.text(62.0, doc.y, 7.0, Font::Body, MUTED, &format!("{min:.0}"));
+        doc.text(505.0, doc.y, 7.0, Font::Body, MUTED, &format!("{max:.0}"));
+        doc.gap(16.0);
+        doc.paragraph(
+            &format!(
+                "{} | x: {} | y: {} | {} points",
+                profile.id,
+                profile.x_unit,
+                profile.y_unit,
+                profile.points.len()
+            ),
+            7.0,
+            Font::Body,
+            MUTED,
+        );
+        // Long fingerprint dictionaries remain canonical attachments and CSV/TSV.
+        let definition = if profile.definition.len() > 700 {
+            profile.definition.chars().take(650).collect::<String>()
+                + "... Full definition in embedded JSON and profiles.csv/tsv."
+        } else {
+            profile.definition.clone()
+        };
+        doc.paragraph(&definition, 7.0, Font::Body, NAVY);
+        doc.paragraph("Charts show observed bins on linear axes; exact values and observation counts are retained in embedded JSON and profiles.csv/tsv.",7.0,Font::Body,MUTED);
+        doc.gap(14.0);
+    }
 }
 
 fn alignment_file(

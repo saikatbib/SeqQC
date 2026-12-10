@@ -169,6 +169,7 @@ fn synthetic_report() -> CanonicalReport {
         title: "Synthetic project QC".to_owned(),
         assay: "WGS".to_owned(),
         input_root: "synthetic/local inputs".to_owned(),
+        profiles: Vec::new(),
         metrics: vec![ReportMetric {
             schema_version: "1.0.0".to_owned(),
             id: "input.files.count".to_owned(),

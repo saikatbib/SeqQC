@@ -126,7 +126,7 @@ impl FastqWorkspace {
     pub fn ui(&mut self, ui: &mut egui::Ui, project_id: Option<&str>, fastq_files: usize) -> bool {
         ui.heading("FASTQ descriptive QC");
         ui.label("Calculate full-file read/base counts, lengths, Q20/Q30, and composition. Results are per file; sample pairing remains a proposal.");
-        ui.label("Only FASTQ/FQ and gzip inputs from the latest discovery are analysed. BAM/CRAM, adapters, complexity, and assay-specific interpretation are not evaluated in this slice.");
+        ui.label("Includes per-cycle quality/composition, length/GC distributions, named adapter motifs, 6-mers and sequence redundancy. FASTQ redundancy is distinct from alignment duplication; assay-specific interpretation remains unevaluated.");
         ui.add_enabled_ui(self.job.is_none(), |ui| {
             ui.checkbox(&mut self.encoding_confirmed, "I confirm these inputs use Phred+33 quality encoding (no automatic encoding detection)");
         });
@@ -215,6 +215,7 @@ impl FastqWorkspace {
                 }
             });
         let source = &result.sources[self.selected_file];
+        crate::profile_ui::show(ui, &result.report, &source.artifact_id);
         egui::ScrollArea::horizontal()
             .id_salt("fastq_metrics_horizontal")
             .show(ui, |ui| {

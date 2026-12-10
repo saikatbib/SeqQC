@@ -1,5 +1,6 @@
 # Milestone 2: per-file FASTQ metrics
 
+Current method 0.2.1 adds [universal profiles, adapters, complexity and coverage](m2-universal-qc.md). The original implementation evidence below documents method 0.2.0.
 In a project, scan the input folder, open **FASTQ QC**, and confirm Phred+33
 from the sequencing or conversion documentation. Select **Run per-file FASTQ
 metrics**. Each run covers up to 256 discovered FASTQ or FQ files, including

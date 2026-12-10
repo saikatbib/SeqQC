@@ -58,6 +58,11 @@ macOS and platform-signed packages are not included in this first prerelease.
   denominators, encrypted saved reports, cancellable runs and standalone exports.
   Duplicate flags are counted as supplied; no duplicate detection or coverage
   interpretation is performed. See [alignment methods](docs/implementation/m2-alignment-method.md).
+- Universal QC profiles: MAPQ, CIGAR clipping/indels, insert-size and common
+  coverage; FASTQ per-cycle quality/composition, length/GC, named adapter motifs,
+  6-mers, entropy and sequence redundancy. The app and PDF show distributions;
+  JSON and profile CSV/TSV retain complete values and denominators. See
+  [universal methods and filters](docs/implementation/m2-universal-qc.md).
 - No application telemetry, updater, remote assets, HTTP client, local browser
   server, or runtime download path in the native shell.
 - Recursive FASTQ/FQ/GZ, BAM, and CRAM discovery in nested folders and network

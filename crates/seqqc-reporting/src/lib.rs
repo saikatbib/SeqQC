@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 mod fastq_overview;
 mod fastq_pdf;
+mod profile_exports;
 pub use fastq_overview::{FastqOverviewRow, fastq_overview};
 
 /// Evidence status used consistently by every report representation.
@@ -101,10 +102,33 @@ pub struct CanonicalReport {
     pub input_root: String,
     pub findings: Vec<ReportFinding>,
     pub metrics: Vec<ReportMetric>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<ReportProfile>,
     pub methods: Vec<VersionedId>,
     pub limitations: Vec<String>,
     pub generated_at: String,
     pub content_digest: String,
+}
+
+/// A complete numeric distribution or positional profile, bound to report integrity.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct ReportProfile {
+    pub id: String,
+    pub label: String,
+    pub scope: ReportScope,
+    pub method: VersionedId,
+    pub x_unit: String,
+    pub y_unit: String,
+    pub definition: String,
+    pub points: Vec<ProfilePoint>,
+}
+
+/// Exact integer abscissa and observation count with a normalized ordinate.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct ProfilePoint {
+    pub x: u64,
+    pub value: f64,
+    pub observations: u64,
 }
 
 /// Paths written by [`export_all`].
@@ -140,6 +164,7 @@ impl FastqRunResult {
     /// Returns an error for unsupported schemas or modified snapshot content.
     pub fn verify(&self) -> io::Result<()> {
         let manifest = serde_json::to_vec(&self.sources).map_err(invalid_data)?;
+        verify_profiles(&self.report, &self.sources)?;
         if self.report.schema_version != "1.0.0"
             || content_digest(&self.report).map_err(invalid_data)? != self.report.content_digest
             || sha256_digest(manifest) != self.report.source_manifest_digest
@@ -224,6 +249,7 @@ impl AlignmentRunResult {
     /// Returns an error for unsupported schemas or modified snapshot content.
     pub fn verify(&self) -> io::Result<()> {
         let manifest = serde_json::to_vec(&self.sources).map_err(invalid_data)?;
+        verify_profiles(&self.report, &self.sources)?;
         if self.report.schema_version != "1.0.0"
             || content_digest(&self.report).map_err(invalid_data)? != self.report.content_digest
             || sha256_digest(manifest) != self.report.source_manifest_digest
@@ -330,6 +356,7 @@ fn write_exports(
     fs::write(&paths.tsv, delimited_metrics(report, '\t'))?;
     fs::write(&paths.html, standalone_html(report))?;
     fs::write(&paths.pdf, simple_pdf(report, sources))?;
+    profile_exports::write_tables(report, directory)?;
     Ok(paths)
 }
 
@@ -356,6 +383,7 @@ pub fn sha256_digest(bytes: impl AsRef<[u8]>) -> String {
 #[must_use]
 pub fn standalone_html(report: &CanonicalReport) -> String {
     let mut metrics = String::new();
+    metrics.push_str(&profile_exports::html(report));
     for metric in &report.metrics {
         let _ = write!(
             metrics,
@@ -603,4 +631,22 @@ impl fmt::Display for EvidenceStatus {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.label())
     }
+}
+
+fn verify_profiles(report: &CanonicalReport, sources: &[SourceArtifact]) -> io::Result<()> {
+    for profile in &report.profiles {
+        if !sources
+            .iter()
+            .any(|source| source.artifact_id == profile.scope.id)
+            || !report.methods.contains(&profile.method)
+            || profile.points.iter().any(|point| !point.value.is_finite())
+            || profile.points.windows(2).any(|pair| pair[0].x >= pair[1].x)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid profile scope, method, values or ordering",
+            ));
+        }
+    }
+    Ok(())
 }
