@@ -1,0 +1,11 @@
+@HD	VN:1.6	SO:coordinate
+@SQ	SN:sq0	LN:30
+@SQ	SN:unused	LN:5
+pair	99	sq0	1	60	2S4M1I2M1D2M1S	=	6	11	AAAAAAAAAAAA	IIIIIIIIIIII
+pair	147	sq0	6	20	1H6M	=	1	-11	AAAAAA	IIIIII
+secondary	256	sq0	8	40	3M	*	0	0	AAA	III
+supplementary	2048	sq0	10	40	2M	*	0	0	AA	II
+duplicate	1024	sq0	12	0	4M	*	0	0	AAAA	IIII
+vendorfail	512	sq0	16	255	3M	*	0	0	AAA	III
+spliced	0	sq0	20	10	2M3N2=	*	0	0	AAAA	IIII
+unmapped	4	*	0	0	*	*	0	0	NN	!!
